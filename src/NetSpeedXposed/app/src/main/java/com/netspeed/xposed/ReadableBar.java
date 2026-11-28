@@ -4016,6 +4016,26 @@ final class ReadableBar extends View {
         if (!Cfg.b(Cfg.SH_RADIO, Cfg.D_SH_RADIO)) return null;
         int g = grey();
         java.util.List<java.util.List<DSeg>> fr = new java.util.ArrayList<>();
+        try {   // TX: typical reach of the band (a general figure, not this tower), and you against it
+            int[] rg = txReach(si);
+            if (rg != null) {
+                double dmx = distMetres(si.dist);
+                double ratio = dmx >= 0 ? dmx / 1000.0 / rg[1] : -1;
+                int tc = ratio < 0 || ratio < 0.6 ? green() : ratio < 1 ? yellow() : red();
+                java.util.List<DSeg> f = new java.util.ArrayList<>();
+                f.add(new DSeg("TX", 15, bold, tc).chip()); f.add(new DSeg(" ~" + rg[0] + "\u2013" + rg[1] + " km", 20, bold, color));
+                fr.add(f);
+                if (ratio >= 0) {
+                    double dk = dmx / 1000.0;
+                    java.util.List<DSeg> f2 = new java.util.ArrayList<>();
+                    f2.add(new DSeg("TX", 15, bold, tc).chip());
+                    f2.add(new DSeg(" " + String.format(Locale.US, dk < 10 ? "%.1f" : "%.0f", dk) + "/" + rg[1] + " km", 20, bold, color));
+                    if (ratio >= 1) f2.add(new DSeg(" out!", 16, bold, red()));
+                    else f2.add(new DSeg(" " + Math.round(ratio * 100) + "%", 16, semi, g));
+                    fr.add(f2);
+                }
+            }
+        } catch (Throwable ignored) { }
         if (si.clearPct >= 0) {
             int pc = si.clearPct >= 80 ? green() : si.clearPct >= 60 ? yellow() : orange();
             java.util.List<DSeg> f = new java.util.ArrayList<>();
@@ -4103,6 +4123,22 @@ final class ReadableBar extends View {
             double v = Double.parseDouble(m.group(1));
             return "km".equals(m.group(2)) ? v * 1000 : v;
         } catch (Throwable e) { return -1; }
+    }
+
+    /** Typical reach {low, high} in km of the SIM's band, or null when the band is unknown. A general figure per band, not the real tower. */
+    private static int[] txReach(SimInfo si) {
+        if (si.band == null || !si.inService) return null;
+        String bd = si.band.split("[+ ,]")[0];
+        int n;
+        try { n = Integer.parseInt(bd.substring(1).replaceAll("[^0-9].*", "")); } catch (Throwable t) { return null; }
+        switch (n) {
+            case 28: return new int[]{15, 30};
+            case 5: case 8: case 20: return new int[]{5, 15};
+            case 3: return new int[]{3, 8};
+            case 1: return new int[]{3, 6};
+            case 40: case 41: case 77: case 78: return new int[]{2, 5};
+            default: return null;
+        }
     }
 
     private String trendLabel(SimInfo si) {
