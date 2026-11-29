@@ -435,7 +435,9 @@ public class SettingsActivity extends Activity {
         button(c, "Climate guide: El Ni\u00f1o and the others", false, v -> showClimateGuide());
         button(c, "Map wallpaper guide: what the symbols mean", false, v -> showMapGuide());
         button(c, "Settings changed from default", false, v -> showChanged());
+        button(c, "Health: is everything running?", false, v -> showHealth());
         button(c, "Distance history (km per day)", false, v -> showDistanceHistory());
+        button(c, "TR check: compare with your trip meter", false, v -> showTrCheck());
         button(c, "Back up all settings to Downloads", false, v -> backupSettings());
         button(c, "Restore settings from Downloads", false, v -> restoreSettings());
         button(c, "Play Integrity checks (history)", false, v -> showIntegrity());
@@ -2718,6 +2720,127 @@ public class SettingsActivity extends Activity {
                     final String m = msg; final boolean okf = ok;
                     runOnUiThread(() -> { android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_LONG).show(); if (okf) recreate(); });
                 }).start()).show();
+    }
+
+    private static String ago(long ms) {
+        long s = Math.max(0, (System.currentTimeMillis() - ms) / 1000);
+        return s < 90 ? s + " s ago" : s < 5400 ? (s / 60) + " min ago" : s < 172800 ? (s / 3600) + " h ago" : (s / 86400) + " days ago";
+    }
+
+    /** Health: what is running, with the last time each thing worked. */
+    private void showHealth() {
+        final int G = 0xFF3CCD64, Y = 0xFFFFC332, R = 0xFFF55046, D = 0xFF8A94A6;
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        java.util.function.BiConsumer<Integer, String[]> add = (col, kv) -> {
+            int a = sb.length();
+            sb.append("\u25CF  ").append(kv[0]).append("\n");
+            sb.setSpan(new android.text.style.ForegroundColorSpan(col), a, a + 1, 0);
+            sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), a + 3, sb.length(), 0);
+            int b = sb.length();
+            sb.append("     ").append(kv[1]).append("\n\n");
+            sb.setSpan(new android.text.style.ForegroundColorSpan(col == D ? D : col), b, sb.length(), 0);
+        };
+        try {
+            SharedPreferences wp = WallpaperMaker.sp(this), dam = getSharedPreferences(DamJob.PREFS, 0);
+            boolean auto = wp.getBoolean("auto", false);
+            if (!auto) add.accept(D, new String[]{"Automatic wallpaper", "off (nothing to check)"});
+            else {
+                boolean al = WallpaperJob.sunAlarmSet(this);
+                add.accept(al ? G : R, new String[]{"Sunrise / sunset alarm", al ? "set (switches day and night)" : "missing; it is set again when you open this app"});
+                boolean jb = WallpaperJob.scheduled(this);
+                add.accept(jb ? G : R, new String[]{"30-minute wallpaper job", jb ? "scheduled" : "missing"});
+                long ck = wp.getLong("checkAt", 0), la = wp.getLong("lastAt", 0);
+                add.accept(ck == 0 ? Y : System.currentTimeMillis() - ck < 4 * 3600_000L ? G : Y, new String[]{"Last wallpaper check", ck == 0 ? "no check since this version was installed" : ago(ck) + (la > 0 ? "; last redraw " + ago(la) : "")});
+            }
+            long fx = dam.getLong("fixAt", 0);
+            add.accept(fx == 0 ? R : System.currentTimeMillis() - fx < 15 * 60_000L ? G : System.currentTimeMillis() - fx < 3 * 3600_000L ? Y : R, new String[]{"Location fix", fx == 0 ? "none saved yet" : ago(fx)});
+            String info = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_info");
+            add.accept(info != null && info.length() > 20 ? G : R, new String[]{"Status bar feed", info != null && info.length() > 20 ? "present (the bar is writing its data)" : "empty: the status bar is not running or was just restarted"});
+            String hist = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_odo_hist");
+            String today = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+            String tv = null;
+            if (hist != null) for (String e : hist.split(";")) if (e.startsWith(today + "=")) tv = e.substring(9);
+            add.accept(tv != null ? G : Y, new String[]{"Distance today", tv != null ? tv + " km saved for today" : "no value saved for today yet"});
+            String tc = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_trchk");
+            if (tc != null && tc.startsWith("1|")) {
+                String[] a = tc.split("\\|");
+                long lf = Long.parseLong(a[10]);
+                add.accept(lf == 0 ? Y : System.currentTimeMillis() - lf < 10 * 60_000L ? G : Y, new String[]{"TR check running", lf == 0 ? "no fix counted yet" : "last fix " + ago(lf)});
+            }
+            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+            boolean free = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+            add.accept(free ? G : R, new String[]{"Battery limits", free ? "unrestricted" : "restricted: the phone may stop the app overnight (use the button below)"});
+            android.app.AlarmManager am = getSystemService(android.app.AlarmManager.class);
+            boolean ex = android.os.Build.VERSION.SDK_INT < 31 || (am != null && am.canScheduleExactAlarms());
+            add.accept(ex ? G : Y, new String[]{"Exact alarms", ex ? "allowed" : "not allowed: alarms can be a few minutes late"});
+            android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities nc = cm == null || cm.getActiveNetwork() == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+            boolean net = nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            add.accept(net ? G : R, new String[]{"Internet", net ? "connected" : "no connection (lookups and wallpaper need it)"});
+        } catch (Throwable t) { sb.append("Could not read some items: ").append(t.getClass().getSimpleName()); }
+        ScrollView sv = new ScrollView(this);
+        TextView t = text("", 15, fg);
+        t.setText(sb);
+        t.setPadding(dp(18), dp(10), dp(18), dp(10));
+        sv.addView(t);
+        new AlertDialog.Builder(this).setTitle("Health").setView(sv).setPositiveButton("Close", null)
+                .setNegativeButton("Refresh", (dd, ww) -> showHealth())
+                .setNeutralButton("Fix battery limits (root)", (dd, ww) -> new Thread(() -> {
+                    String pk = getPackageName();
+                    boolean ok = runSu("cmd deviceidle whitelist +" + pk + "; cmd appops set " + pk + " RUN_ANY_IN_BACKGROUND allow; cmd appops set " + pk + " RUN_IN_BACKGROUND allow; cmd appops set " + pk + " SCHEDULE_EXACT_ALARM allow; true");
+                    runOnUiThread(() -> { Toast.makeText(this, ok ? "Done. Tap Refresh to check." : "Root refused", Toast.LENGTH_LONG).show(); });
+                }).start()).show();
+    }
+
+    /** TR check: counted distance against your trip meter, and where kilometres were lost. */
+    private void showTrCheck() {
+        final android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), dp(6));
+        final TextView st = text("", 14, fg);
+        final android.widget.EditText ed = new android.widget.EditText(this);
+        ed.setHint("Your trip meter reading for this ride, km");
+        ed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        ed.setTextColor(fg);
+        box.addView(st); box.addView(ed);
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            String tc = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_trchk");
+            if (tc == null || tc.split("\\|").length < 11) { st.setText("No check yet.\n\nTap \"Start new check\" just before a ride, ride (the status bar must be running and TR on), then come back, type your trip meter reading and tap Compare.\n\nThe status bar publishes the numbers about every 15 seconds."); return; }
+            String[] a = tc.split("\\|");
+            boolean on = "1".equals(a[0]);
+            long start = Long.parseLong(a[1]), lf = Long.parseLong(a[10]);
+            double cnt = Double.parseDouble(a[2]) / 1000.0, gap = Double.parseDouble(a[3]) / 1000.0, jmp = Double.parseDouble(a[5]) / 1000.0;
+            StringBuilder b = new StringBuilder();
+            b.append(on ? "Check running since " : "Check stopped; started ").append(new java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.US).format(new java.util.Date(start))).append("\n\n");
+            b.append(String.format(java.util.Locale.US, "Counted: %.2f km\n", cnt));
+            b.append(String.format(java.util.Locale.US, "Skipped across long gaps (over 20 min with no fix): %.2f km in %s gap(s)\n", gap, a[4]));
+            b.append(String.format(java.util.Locale.US, "Skipped across jumps (too fast to be real): %.2f km in %s jump(s)\n", jmp, a[6]));
+            b.append("Fixes rejected as inaccurate: ").append(a[7]).append("\n");
+            b.append("Fixes used: ").append(a[8]).append(" from own GPS, ").append(a[9]).append(" from the phone's location\n");
+            b.append("Last fix: ").append(lf == 0 ? "none yet" : ago(lf)).append("\n");
+            String ref = ed.getText().toString().trim();
+            if (!ref.isEmpty()) try {
+                double r = Double.parseDouble(ref);
+                double diff = cnt - r;
+                b.append(String.format(java.util.Locale.US, "\nTrip meter %.2f km, counted %.2f km: %+.1f%% (%+.2f km)\n", r, cnt, r > 0 ? diff / r * 100 : 0, diff));
+                double lost = gap + jmp;
+                if (diff < 0) b.append(lost > 0.05 ? String.format(java.util.Locale.US, "Gaps and jumps explain about %.2f km of the %.2f km missing (a straight-line minimum).", Math.min(lost, -diff), -diff) : "No gaps or jumps, so the shortfall comes from turns, rejected fixes or a trip meter that reads high (a worn tyre reads a little different).");
+                else b.append("Counted more than the trip meter: GPS wander or a trip meter that reads low.");
+            } catch (Throwable ignored) { b.append("\nThat is not a number."); }
+            st.setText(b.toString());
+        };
+        fill[0].run();
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("TR check").setView(box)
+                .setPositiveButton("Compare", null)
+                .setNeutralButton("Start new check", null)
+                .setNegativeButton("Close", null).create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> fill[0].run());
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> new Thread(() -> {
+            boolean ok = runSu("settings put global netspeed_trchk_cmd start:" + System.currentTimeMillis());
+            runOnUiThread(() -> { Toast.makeText(this, ok ? "Check started. Ride, then open this again." : "Root refused", Toast.LENGTH_LONG).show(); if (ok) st.setText("Started. The counters begin at zero; give it up to 15 seconds to show."); });
+        }).start());
     }
 
     /** Daily distance history (from the status bar's distance today): list, totals and CSV export to Downloads. */

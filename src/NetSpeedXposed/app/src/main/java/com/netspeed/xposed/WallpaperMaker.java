@@ -184,6 +184,7 @@ final class WallpaperMaker {
     static String run(Context c, boolean force) {
         SharedPreferences sp = sp(c);
         WpStatus.begin(sp.getLong("lastMs", 0));
+        try { sp.edit().putLong("checkAt", System.currentTimeMillis()).apply(); } catch (Throwable ignored) { }
         try {
             Object[] w = DamJob.where(c);
             double lat = (Double) w[0], lon = (Double) w[1];

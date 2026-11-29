@@ -37,6 +37,50 @@ final class RideGps {
     private static long gpsStillSince;
     static volatile boolean gpsOn;
 
+    // TR check: counters for one ride, so the app can compare the counted distance with your trip meter and show where kilometres were lost.
+    // Started from the app (Settings.Global "netspeed_trchk_cmd" = "start:<ms>"), published as "netspeed_trchk" = "on|start|countM|gapM|gapN|jumpM|jumpN|accRej|gpsFx|passFx|lastFixMs".
+    private static boolean chkOn;
+    private static long chkStart, chkLastFix, chkPubAt;
+    private static double chkCountM, chkGapM, chkJumpM;
+    private static int chkGapN, chkJumpN, chkAccRej, chkGpsFx, chkPassFx;
+    private static String chkCmdSeen = "", chkLoaded;
+
+    private static String chkString() {
+        return (chkOn ? "1" : "0") + "|" + chkStart + "|" + Math.round(chkCountM) + "|" + Math.round(chkGapM) + "|" + chkGapN + "|" + Math.round(chkJumpM) + "|" + chkJumpN
+                + "|" + chkAccRej + "|" + chkGpsFx + "|" + chkPassFx + "|" + chkLastFix;
+    }
+
+    private static void chkLoad(String v) {
+        try {
+            String[] a = v.split("\\|");
+            if (a.length < 11) return;
+            chkOn = "1".equals(a[0]); chkStart = Long.parseLong(a[1]); chkCountM = Double.parseDouble(a[2]); chkGapM = Double.parseDouble(a[3]);
+            chkGapN = Integer.parseInt(a[4]); chkJumpM = Double.parseDouble(a[5]); chkJumpN = Integer.parseInt(a[6]); chkAccRej = Integer.parseInt(a[7]);
+            chkGpsFx = Integer.parseInt(a[8]); chkPassFx = Integer.parseInt(a[9]); chkLastFix = Long.parseLong(a[10]);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void chkTick(Context ctx, boolean force) {
+        try {
+            if (odoSp == null) return;
+            if (chkLoaded == null) { chkLoaded = "x"; chkLoad(odoSp.getString("chk", "")); }
+            String cmd = android.provider.Settings.Global.getString(ctx.getContentResolver(), "netspeed_trchk_cmd");
+            if (cmd != null && !cmd.equals(chkCmdSeen)) {
+                chkCmdSeen = cmd;
+                if (cmd.startsWith("start:")) {
+                    chkOn = true; chkStart = System.currentTimeMillis(); chkCountM = chkGapM = chkJumpM = 0; chkGapN = chkJumpN = chkAccRej = chkGpsFx = chkPassFx = 0; chkLastFix = 0;
+                    force = true;
+                } else if (cmd.equals("stop")) { chkOn = false; force = true; }
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (!force && (!chkOn || now - chkPubAt < 15_000)) return;
+            chkPubAt = now;
+            String v = chkString();
+            odoSp.edit().putString("chk", v).apply();
+            android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_trchk", v);
+        } catch (Throwable ignored) { }
+    }
+
     private static void loadHist(Context ctx) {
         if (histLoaded) return;
         histLoaded = true;
@@ -89,9 +133,10 @@ final class RideGps {
     private static synchronized void odoFix(Location l, boolean gps) {
         try {
             if (l == null || odoSp == null) return;
-            if (l.hasAccuracy() && l.getAccuracy() > (gps ? 30f : 100f)) return;
+            if (l.hasAccuracy() && l.getAccuracy() > (gps ? 30f : 100f)) { if (chkOn) chkAccRej++; return; }
             long fixNs = l.getElapsedRealtimeNanos();
-            if (odoP != null && fixNs <= odoFixNs) return;   // the same fix again, or an older one
+            if (odoP != null && fixNs <= odoFixNs) return;
+            if (chkOn) { chkLastFix = System.currentTimeMillis(); if (gps) chkGpsFx++; else chkPassFx++; }   // the same fix again, or an older one
             if (odoP == null) { odoP = new double[]{l.getLatitude(), l.getLongitude()}; odoFixNs = fixNs; return; }
             float[] d = new float[1];
             Location.distanceBetween(odoP[0], odoP[1], l.getLatitude(), l.getLongitude(), d);
@@ -101,12 +146,16 @@ final class RideGps {
             if (dt > 0 && dt <= 1200 && d[0] / dt <= 45.0) {   // up to 160 km/h: believable
                 if (d[0] >= jitter) {
                     dayKm += d[0] / 1000f;
+                    if (chkOn) chkCountM += d[0];
                     odoP = new double[]{l.getLatitude(), l.getLongitude()}; odoFixNs = fixNs;
                     odoSp.edit().putString("day", odoDay).putFloat("km", dayKm).apply();
                     HIST.put(odoDay, dayKm); histDirty = true;
                     flushHist(false);
                 }
-            } else { odoP = new double[]{l.getLatitude(), l.getLongitude()}; odoFixNs = fixNs; }   // a jump or a long gap: restart here
+            } else {   // a jump or a long gap: restart here
+                if (chkOn) { if (dt > 1200) { chkGapM += d[0]; chkGapN++; } else { chkJumpM += d[0]; chkJumpN++; } }
+                odoP = new double[]{l.getLatitude(), l.getLongitude()}; odoFixNs = fixNs;
+            }
         } catch (Throwable ignored) { }
     }
 
@@ -115,6 +164,7 @@ final class RideGps {
             if (!Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP)) return;
             odoDay(ctx);
             flushHist(false);
+            chkTick(ctx, false);
             if (gpsOn) return;   // our own GPS updates are doing the counting
             long now = SystemClock.elapsedRealtime();
             if (now - odoT < 20_000 && odoT != 0) return;
