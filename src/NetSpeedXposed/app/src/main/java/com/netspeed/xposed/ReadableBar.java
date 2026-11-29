@@ -3909,6 +3909,7 @@ final class ReadableBar extends View {
         java.util.List<java.util.List<DSeg>> L = new java.util.ArrayList<>();
         int g = grey();
         try { histTick(si); } catch (Throwable ignored) { }
+        try { TowerLog.tick(getContext(), si.slot, si.area, si.band, si.dbm, si.dist, si.inService); } catch (Throwable ignored) { }
         // PCI, ARFCN, RSRQ and TAC dropped (2026-11-14: cluttered, hardly visible). CQI kept.
         // The place name moved out of this list into drawPlace() so it can wrap to two lines.
         java.util.List<DSeg> b = new java.util.ArrayList<>();

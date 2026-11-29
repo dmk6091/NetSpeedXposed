@@ -195,9 +195,34 @@ final class RideGps {
         }
     }
 
+    // Riding time and own-GPS time today, published as "netspeed_day_ride" = "yyyyMMdd|movingSeconds|gpsSeconds".
+    private static long tkLast, rideSaveAt, mvMs, gpsMs;
+    private static boolean lastMv;
+    private static String rideDay;
+
+    private static void rideTime(Context ctx) {
+        try {
+            long nowM = SystemClock.elapsedRealtime();
+            if (tkLast != 0 && nowM - tkLast < 60_000L) { if (lastMv) mvMs += nowM - tkLast; if (gpsOn) gpsMs += nowM - tkLast; }
+            tkLast = nowM;
+            if (odoSp == null) return;
+            String key = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+            if (rideDay == null) {
+                rideDay = odoSp.getString("rday", "");
+                if (rideDay.equals(key)) { mvMs = odoSp.getLong("mvS", 0) * 1000L; gpsMs = odoSp.getLong("gpsS", 0) * 1000L; }
+            }
+            if (!key.equals(rideDay)) { rideDay = key; mvMs = 0; gpsMs = 0; rideSaveAt = 0; }
+            if (nowM - rideSaveAt < 60_000L && rideSaveAt != 0) return;
+            rideSaveAt = nowM;
+            odoSp.edit().putString("rday", rideDay).putLong("mvS", mvMs / 1000).putLong("gpsS", gpsMs / 1000).apply();
+            android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_day_ride", rideDay + "|" + (mvMs / 1000) + "|" + (gpsMs / 1000));
+        } catch (Throwable ignored) { }
+    }
+
     /** Worker thread, every few seconds. */
     static void tick(Context ctx) {
         odo(ctx);
+        rideTime(ctx);
         boolean learnOn = Cfg.b(Cfg.RIDE_GPS, Cfg.D_RIDE_GPS) && Cfg.b(Cfg.LEARN, Cfg.D_LEARN);
         long now = SystemClock.elapsedRealtime();
         if (now - trailAt < 20_000) return;
@@ -214,6 +239,7 @@ final class RideGps {
             Location.distanceBetween(TRAIL[i][0], TRAIL[i][1], l.getLatitude(), l.getLongitude(), d);
             if (d[0] > 250) mv = true;
         }
+        lastMv = mv;
         moving = learnOn && mv;
         gpsControl(ctx, mv);
         if (!learnOn) return;

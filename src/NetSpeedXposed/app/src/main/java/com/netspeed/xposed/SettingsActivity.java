@@ -142,6 +142,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         sp = SettingsProvider.prefs(this);
+        try { BackupJob.ensure(getApplicationContext(), sp.getBoolean("auto_backup", false)); } catch (Throwable ignored) { }
         try { WallpaperJob.ensure(getApplicationContext()); } catch (Throwable ignored) { }
         // integrity watcher notifications (Android 13+ asks once)
         try {
@@ -435,6 +436,11 @@ public class SettingsActivity extends Activity {
         button(c, "Climate guide: El Ni\u00f1o and the others", false, v -> showClimateGuide());
         button(c, "Map wallpaper guide: what the symbols mean", false, v -> showMapGuide());
         button(c, "Settings changed from default", false, v -> showChanged());
+        button(c, "Today: distance, riding time, signal", false, v -> showToday());
+        button(c, "Tower log: towers you have been on", false, v -> showTowerLog());
+        button(c, "Calm mode: fewer items on the bar", false, v -> showCalm());
+        button(c, "Battery cost of Field Atlas", false, v -> showCost());
+        toggle(c, "Daily backup to Downloads", "Saves settings, distance history and tower log every day; keeps the last 7 days (FieldAtlas-backup-Mon.json ...).", "auto_backup", false);
         button(c, "Health: is everything running?", false, v -> showHealth());
         button(c, "Distance history (km per day)", false, v -> showDistanceHistory());
         button(c, "TR check: compare with your trip meter", false, v -> showTrCheck());
@@ -2664,27 +2670,31 @@ public class SettingsActivity extends Activity {
     }
 
     /** Saves every setting (the app's and the wallpaper's) as one file in Downloads, through root. */
+    /** Writes all settings and the distance history to Downloads/<name>. Returns a one-line result. */
+    static String backupNow(android.content.Context ctx, SharedPreferences prefs, String name) {
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(), a = new org.json.JSONObject(), w = new org.json.JSONObject();
+            for (java.util.Map.Entry<String, ?> e : prefs.getAll().entrySet()) putPref(a, e);
+            for (java.util.Map.Entry<String, ?> e : WallpaperMaker.sp(ctx).getAll().entrySet()) {
+                String k = e.getKey();
+                if (k.equals("status") || k.equals("notes") || k.startsWith("last") || k.equals("checkAt") || k.equals("backupAt")) continue;   // run results, not settings
+                putPref(w, e);
+            }
+            root.put("app", a).put("wallpaper", w).put("version", 1);
+            try { String dh = android.provider.Settings.Global.getString(ctx.getContentResolver(), "netspeed_odo_hist"); if (dh != null && !dh.isEmpty()) root.put("distance", dh); } catch (Throwable ignored) { }
+            try { String tl = android.provider.Settings.Global.getString(ctx.getContentResolver(), TowerLog.KEY); if (tl != null && !tl.isEmpty()) root.put("towerlog", tl); } catch (Throwable ignored) { }
+            java.io.File f = new java.io.File(ctx.getCacheDir(), name);
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(f)) { fo.write(root.toString(1).getBytes("UTF-8")); }
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "cp '" + f.getAbsolutePath() + "' '/sdcard/Download/" + name + "' && chmod 666 '/sdcard/Download/" + name + "'"});
+            int rc = p.waitFor();
+            return rc == 0 ? "Saved " + a.length() + " + " + w.length() + " settings to Downloads/" + name : "Could not copy to Downloads (root refused). The file is in the app's cache.";
+        } catch (Throwable t) { return "Backup failed: " + t.getClass().getSimpleName(); }
+    }
+
     private void backupSettings() {
         final android.content.Context ctx = getApplicationContext();
         new Thread(() -> {
-            String msg;
-            try {
-                org.json.JSONObject root = new org.json.JSONObject(), a = new org.json.JSONObject(), w = new org.json.JSONObject();
-                for (java.util.Map.Entry<String, ?> e : sp.getAll().entrySet()) putPref(a, e);
-                for (java.util.Map.Entry<String, ?> e : WallpaperMaker.sp(ctx).getAll().entrySet()) {
-                    String k = e.getKey();
-                    if (k.equals("status") || k.equals("notes") || k.startsWith("last")) continue;   // run results, not settings
-                    putPref(w, e);
-                }
-                root.put("app", a).put("wallpaper", w).put("version", 1);
-                try { String dh = android.provider.Settings.Global.getString(ctx.getContentResolver(), "netspeed_odo_hist"); if (dh != null && !dh.isEmpty()) root.put("distance", dh); } catch (Throwable ignored) { }
-                java.io.File f = new java.io.File(ctx.getCacheDir(), "FieldAtlas-settings.json");
-                try (java.io.FileOutputStream fo = new java.io.FileOutputStream(f)) { fo.write(root.toString(1).getBytes("UTF-8")); }
-                Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "cp '" + f.getAbsolutePath() + "' /sdcard/Download/FieldAtlas-settings.json && chmod 666 /sdcard/Download/FieldAtlas-settings.json"});
-                int rc = p.waitFor();
-                msg = rc == 0 ? "Saved " + a.length() + " + " + w.length() + " settings to Downloads/FieldAtlas-settings.json" : "Could not copy to Downloads (root refused). The file is in the app's cache.";
-            } catch (Throwable t) { msg = "Backup failed: " + t.getClass().getSimpleName(); }
-            final String m = msg;
+            final String m = backupNow(ctx, sp, "FieldAtlas-settings.json");
             runOnUiThread(() -> android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_LONG).show());
         }).start();
     }
@@ -2720,6 +2730,208 @@ public class SettingsActivity extends Activity {
                     final String m = msg; final boolean okf = ok;
                     runOnUiThread(() -> { android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_LONG).show(); if (okf) recreate(); });
                 }).start()).show();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        try { BackupJob.ensure(getApplicationContext(), sp.getBoolean("auto_backup", false)); } catch (Throwable ignored) { }
+    }
+
+    private static final String[][] CALM_GROUPS = {
+        {"Climate rows (ENSO, IOD, MJO, monsoon and the others)", Cfg.CL_ENSO, Cfg.CL_IOD, Cfg.CL_MJO, Cfg.CL_MON, Cfg.CL_TREND, Cfg.CL_SST, Cfg.CL_NAO, Cfg.CL_AO, Cfg.CL_ATL, Cfg.CL_QBO, Cfg.CL_PDO},
+        {"Earth line (rain, land, quake, rock, soil, habitat, wetland, power)", Cfg.EL_RAIN, Cfg.EL_LAND, Cfg.EL_QUAKE, Cfg.EL_EARTH, Cfg.EL_ROCK, Cfg.EL_SOIL, Cfg.EL_HABITAT, Cfg.EL_WETLAND, Cfg.EL_POWER},
+        {"Radio frames in the SIM boxes (TX, FRES, RAIN, k ...)", Cfg.SH_RADIO, Cfg.WX_SKY},
+        {"Device extras (RAM, health, skin temp, uptime, GHz, Bluetooth battery, sleep)", Cfg.SH_RAM, Cfg.SH_HEALTH, Cfg.SH_SKIN, Cfg.SH_UPTIME, Cfg.SH_GHZ, Cfg.SH_BTBAT, Cfg.SH_SLEEP},
+        {"Hazard alerts", Cfg.HAZARDS},
+    };
+
+    /** Calm mode: hides the chosen groups of bar items, and puts every one back exactly as it was when switched off. */
+    private void showCalm() {
+        final boolean on = sp.getBoolean("calm_on", false);
+        final int[] mask = {sp.getInt("calm_mask", 0b00111)};
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), dp(6));
+        box.addView(text(on ? "Calm mode is ON. Turn it off to put everything back." : "Choose what calm mode hides. Everything else (time, both SIMs, TR, battery, temperature) stays.", 14, fg));
+        for (int g = 0; g < CALM_GROUPS.length; g++) {
+            final int gi = g;
+            Switch sw = new Switch(this);
+            sw.setText(CALM_GROUPS[g][0]);
+            sw.setTextColor(fg);
+            sw.setPadding(0, dp(10), 0, dp(10));
+            sw.setChecked((mask[0] & (1 << g)) != 0);
+            sw.setEnabled(!on);
+            sw.setOnCheckedChangeListener((v, c) -> mask[0] = c ? mask[0] | (1 << gi) : mask[0] & ~(1 << gi));
+            box.addView(sw);
+        }
+        new AlertDialog.Builder(this).setTitle("Calm mode").setView(box).setNegativeButton("Close", null)
+                .setPositiveButton(on ? "Turn off" : "Turn on", (dd, ww) -> {
+                    SharedPreferences.Editor ed = sp.edit();
+                    if (!on) {
+                        StringBuilder prev = new StringBuilder();
+                        for (int g = 0; g < CALM_GROUPS.length; g++) {
+                            if ((mask[0] & (1 << g)) == 0) continue;
+                            for (int k = 1; k < CALM_GROUPS[g].length; k++) {
+                                String key = CALM_GROUPS[g][k];
+                                prev.append(key).append('=').append(sp.contains(key) ? (sp.getBoolean(key, true) ? "1" : "0") : "-").append(';');
+                                ed.putBoolean(key, false);
+                            }
+                        }
+                        ed.putString("calm_prev", prev.toString()).putInt("calm_mask", mask[0]).putBoolean("calm_on", true);
+                    } else {
+                        String prev = sp.getString("calm_prev", "");
+                        for (String e : prev.split(";")) {
+                            int q = e.indexOf('=');
+                            if (q <= 0) continue;
+                            String key = e.substring(0, q), v = e.substring(q + 1);
+                            if (v.equals("-")) ed.remove(key); else ed.putBoolean(key, v.equals("1"));
+                        }
+                        ed.remove("calm_prev").putBoolean("calm_on", false);
+                    }
+                    ed.commit();
+                    changed();
+                    Toast.makeText(this, on ? "Calm mode off: items restored" : "Calm mode on", Toast.LENGTH_LONG).show();
+                }).show();
+    }
+
+    /** Tower log: every tower (place and band) the bar has seen, newest first. */
+    private void showTowerLog() {
+        String raw = android.provider.Settings.Global.getString(getContentResolver(), TowerLog.KEY);
+        if (raw == null || raw.isEmpty()) {
+            showGuideText("Tower log", "Nothing logged yet. The status bar records each tower you are on (place, band, best and worst signal, distance, how many times you have been on it). It starts filling a minute after the bar is running.");
+            return;
+        }
+        final java.util.ArrayList<String[]> rows = new java.util.ArrayList<>();
+        for (String r : raw.split(";")) { String[] a = r.split("~", -1); if (a.length >= 7) rows.add(a); }
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        StringBuilder csv = new StringBuilder("place,band,visits,best_dbm,worst_dbm,distance,last_seen\n");
+        java.text.SimpleDateFormat fm = new java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.US);
+        for (String[] a : rows) {
+            int worst = 0; try { worst = Integer.parseInt(a[4]); } catch (Throwable ignored) { }
+            int col = worst >= -95 ? 0xFF3CCD64 : worst >= -110 ? 0xFFFFC332 : 0xFFF55046;
+            int st = sb.length();
+            sb.append("●  ").append(a[0]).append("  ").append(a[1]).append("\n");
+            sb.setSpan(new android.text.style.ForegroundColorSpan(col), st, st + 1, 0);
+            sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), st + 3, sb.length(), 0);
+            String when = "";
+            try { when = fm.format(new java.util.Date(Long.parseLong(a[6]))); } catch (Throwable ignored) { }
+            sb.append("     best ").append(a[3]).append(" / worst ").append(a[4]).append(" dBm");
+            if (!a[5].isEmpty()) sb.append("  ·  ").append(a[5]);
+            sb.append("  ·  seen ").append(a[2]).append(a[2].equals("1") ? " time" : " times").append("\n     last ").append(when).append("\n\n");
+            csv.append(a[0]).append(',').append(a[1]).append(',').append(a[2]).append(',').append(a[3]).append(',').append(a[4]).append(',').append(a[5]).append(',').append(when).append('\n');
+        }
+        ScrollView sv = new ScrollView(this);
+        TextView t = text("", 14, fg);
+        t.setText(sb);
+        t.setPadding(dp(18), dp(10), dp(18), dp(10));
+        sv.addView(t);
+        final String out = csv.toString();
+        new AlertDialog.Builder(this).setTitle("Tower log (" + rows.size() + ")").setView(sv).setPositiveButton("Close", null)
+                .setNeutralButton("Export CSV", (dd, ww) -> new Thread(() -> {
+                    String msg;
+                    try {
+                        java.io.File f = new java.io.File(getCacheDir(), "FieldAtlas-towers.csv");
+                        try (java.io.FileOutputStream fo = new java.io.FileOutputStream(f)) { fo.write(out.getBytes("UTF-8")); }
+                        int rc = Runtime.getRuntime().exec(new String[]{"su", "-c", "cp '" + f.getAbsolutePath() + "' /sdcard/Download/FieldAtlas-towers.csv && chmod 666 /sdcard/Download/FieldAtlas-towers.csv"}).waitFor();
+                        msg = rc == 0 ? "Saved Downloads/FieldAtlas-towers.csv" : "Could not copy to Downloads (root refused)";
+                    } catch (Throwable th) { msg = "Export failed: " + th.getClass().getSimpleName(); }
+                    final String mm = msg;
+                    runOnUiThread(() -> Toast.makeText(this, mm, Toast.LENGTH_LONG).show());
+                }).start()).show();
+    }
+
+    /** Today: distance, riding time, signal through the day, tower changes. */
+    private void showToday() {
+        final String today = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+        final android.content.ContentResolver cr = getContentResolver();
+        double km = -1;
+        try { String h = android.provider.Settings.Global.getString(cr, "netspeed_odo_hist"); if (h != null) for (String e : h.split(";")) if (e.startsWith(today + "=")) km = Double.parseDouble(e.substring(9)); } catch (Throwable ignored) { }
+        long mvS = -1, gpsS = 0;
+        try { String r = android.provider.Settings.Global.getString(cr, "netspeed_day_ride"); if (r != null) { String[] a = r.split("\\|"); if (a[0].equals(today)) { mvS = Long.parseLong(a[1]); gpsS = Long.parseLong(a[2]); } } } catch (Throwable ignored) { }
+        String[] ds = null;
+        try { String d = android.provider.Settings.Global.getString(cr, TowerLog.DAY_KEY); if (d != null) { String[] a = d.split("\\|", -1); if (a.length >= 7 && a[0].equals(today)) ds = a; } } catch (Throwable ignored) { }
+        final float[][] ser = new float[2][24];
+        for (float[] r : ser) java.util.Arrays.fill(r, Float.NaN);
+        StringBuilder b = new StringBuilder();
+        b.append(new java.text.SimpleDateFormat("EEEE d MMM", java.util.Locale.US).format(new java.util.Date())).append("\n\n");
+        if (km >= 0) b.append(String.format(java.util.Locale.US, "Distance: %.1f km\n", km)); else b.append("Distance: no value yet\n");
+        if (mvS >= 0) {
+            b.append(String.format(java.util.Locale.US, "Riding (moving) time: %dh %02dm\n", mvS / 3600, (mvS % 3600) / 60));
+            if (km > 0 && mvS > 600) b.append(String.format(java.util.Locale.US, "Average while moving: about %.0f km/h\n", km / (mvS / 3600.0)));
+            b.append(String.format(java.util.Locale.US, "Own GPS on: %d min\n", gpsS / 60));
+        }
+        if (ds != null) {
+            b.append("\nTower changes: ").append(ds[1]).append("\n");
+            if (!ds[2].equals("-999")) b.append("Best signal ").append(ds[2]).append(" dBm, worst ").append(ds[3]).append(" dBm").append(ds[4].isEmpty() ? "" : " at " + ds[4]).append("\n");
+            for (int s = 0; s < 2; s++) { String[] h = ds[5 + s].split(",", -1); for (int i = 0; i < 24 && i < h.length; i++) try { ser[s][i] = Float.parseFloat(h[i]); } catch (Throwable ignored) { } }
+        } else b.append("\nNo signal data for today yet (the bar records it as it runs).\n");
+        final boolean any = ds != null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), dp(6));
+        box.addView(text(b.toString(), 15, fg));
+        if (any) {
+            box.addView(text("Signal by hour (dBm, higher is better)", 13, sub));
+            final int[] cols = {0xFF3CCD64, 0xFF6EAAFF};
+            View g = new View(this) {
+                @Override protected void onDraw(Canvas c) {
+                    android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                    int w = getWidth(), h = getHeight();
+                    float lo = -125, hi = -65;
+                    p.setColor(0x33808080); p.setStrokeWidth(2f);
+                    for (int i = 0; i <= 4; i++) c.drawLine(0, h * i / 4f, w, h * i / 4f, p);
+                    p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(dp(2));
+                    for (int s = 0; s < 2; s++) {
+                        p.setColor(cols[s]);
+                        float px = Float.NaN, py = 0;
+                        for (int i = 0; i < 24; i++) {
+                            float v = ser[s][i];
+                            if (Float.isNaN(v)) { px = Float.NaN; continue; }
+                            float x = w * (i + 0.5f) / 24f, y = h - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * h;
+                            if (!Float.isNaN(px)) c.drawLine(px, py, x, y, p); else c.drawCircle(x, y, dp(2), p);
+                            px = x; py = y;
+                        }
+                    }
+                }
+            };
+            box.addView(g, new LinearLayout.LayoutParams(-1, dp(150)));
+            box.addView(text("0h                          12h                         24h      (green SIM 1, blue SIM 2)", 11, sub));
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        new AlertDialog.Builder(this).setTitle("Today").setView(sv).setPositiveButton("Close", null).show();
+    }
+
+    /** What Field Atlas costs in battery: own GPS time today and what Android measured since the last full charge. */
+    private void showCost() {
+        final TextView t = text("Reading Android's battery figures ...", 14, fg);
+        t.setPadding(dp(18), dp(10), dp(18), dp(10));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(t);
+        new AlertDialog.Builder(this).setTitle("Battery cost").setView(sv).setPositiveButton("Close", null).show();
+        new Thread(() -> {
+            StringBuilder b = new StringBuilder();
+            try {
+                String today = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+                String r = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_day_ride");
+                if (r != null) { String[] a = r.split("\\|"); if (a[0].equals(today)) b.append("Own GPS on today: ").append(Long.parseLong(a[2]) / 60).append(" min (only while you ride)\n"); }
+                SharedPreferences wp = WallpaperMaker.sp(this);
+                long la = wp.getLong("lastAt", 0), ck = wp.getLong("checkAt", 0);
+                if (la > 0) b.append("Last wallpaper redraw: ").append(ago(la)).append("\n");
+                if (ck > 0) b.append("Last wallpaper check: ").append(ago(ck)).append("\n");
+                b.append("\nAs Android measured since the last full charge (mAh):\n");
+                String cmd = "for p in com.netspeed.xposed com.android.systemui; do u=$(dumpsys package $p | grep -m1 -o 'userId=[0-9]*' | cut -d= -f2); echo \"== $p\"; dumpsys batterystats --charged | grep -m2 -E \"Uid u0a$((u-10000)):\"; done";
+                Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"))) {
+                    String ln; while ((ln = br.readLine()) != null) b.append(ln.trim()).append("\n");
+                }
+                p.waitFor();
+                b.append("\nThe app (wallpaper, jobs, lookups) is the first line. The status bar itself runs inside System UI, so its cost is part of the second line, shared with the rest of Android's own screen drawing. If a line shows nothing, Android has no figure for it yet.");
+            } catch (Throwable th) { b.append("Could not read the figures: ").append(th.getClass().getSimpleName()); }
+            final String out = b.toString();
+            runOnUiThread(() -> t.setText(out));
+        }).start();
     }
 
     private static String ago(long ms) {
