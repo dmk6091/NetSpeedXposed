@@ -72,9 +72,12 @@ public class WallpaperJob extends JobService {
     /** Safe to call often: when the wallpaper is automatic, makes sure the 30-minute job and the sunrise / sunset alarm exist (they were only created when the switch was turned on, and are lost after a restart or force-stop). */
     static void ensure(Context c) {
         try {
-            if (!WallpaperMaker.sp(c).getBoolean("auto", false)) return;
-            if (!scheduled(c)) schedule(c, true);
-            else if (!sunAlarmSet(c)) scheduleSun(c);
+            android.content.SharedPreferences wp = WallpaperMaker.sp(c);
+            boolean auto = wp.getBoolean("auto", false), dn = wp.getBoolean("daynight", false);
+            if (!auto && !dn) return;
+            if (auto && !scheduled(c)) schedule(c, true);
+            else if (dn && !DayNight.scheduled(c)) DayNight.schedule(c, true);
+            if (!sunAlarmSet(c)) scheduleSun(c);
         } catch (Throwable ignored) { }
     }
 
@@ -90,9 +93,18 @@ public class WallpaperJob extends JobService {
                 try {
                     android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
                     if (pm != null) { wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "FieldAtlas:sun"); wl.acquire(90_000L); }
-                    if (!WallpaperMaker.sp(c).getBoolean("auto", false)) return;
-                    if ("com.netspeed.xposed.SUN".equals(act)) WallpaperMaker.run(c, false);
-                    schedule(c, true);   // boot / update: everything again; sun alarm: the next one
+                    android.content.SharedPreferences wp = WallpaperMaker.sp(c);
+                    boolean auto = wp.getBoolean("auto", false), dn = wp.getBoolean("daynight", false);
+                    if (!auto && !dn) return;
+                    boolean sun = "com.netspeed.xposed.SUN".equals(act);
+                    if (auto) {
+                        if (sun) WallpaperMaker.run(c, false);
+                        schedule(c, true);   // boot / update: everything again; sun alarm: the next one
+                    } else {
+                        if (sun) DayNight.apply(c, false);
+                        DayNight.schedule(c, true);
+                        scheduleSun(c);
+                    }
                 } catch (Throwable ignored) {
                 } finally {
                     try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) { }
@@ -114,10 +126,13 @@ public class WallpaperJob extends JobService {
     public boolean onStartJob(JobParameters p) {
         final Context c = getApplicationContext();
         new Thread(() -> {
-            try { if (WallpaperMaker.sp(c).getBoolean("auto", false)) WallpaperMaker.run(c, false); }
+            try {
+                if (WallpaperMaker.sp(c).getBoolean("auto", false)) WallpaperMaker.run(c, false);
+                else if (WallpaperMaker.sp(c).getBoolean("daynight", false)) DayNight.apply(c, false);
+            }
             catch (Throwable ignored) { }
             finally {
-                try { if (p.getJobId() == SUN_ID && WallpaperMaker.sp(c).getBoolean("auto", false)) scheduleSun(c); } catch (Throwable ignored) { }
+                try { if (p.getJobId() == SUN_ID && (WallpaperMaker.sp(c).getBoolean("auto", false) || WallpaperMaker.sp(c).getBoolean("daynight", false))) scheduleSun(c); } catch (Throwable ignored) { }
                 jobFinished(p, false);
             }
         }).start();

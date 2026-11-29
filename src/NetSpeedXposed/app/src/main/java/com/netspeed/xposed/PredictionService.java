@@ -106,13 +106,14 @@ public class PredictionService extends AppPredictionService {
         try {
             long now = System.currentTimeMillis();
             if (wpWakeBusy || now - wpWakeAt < 3 * 60_000L) return;
-            if (!WallpaperMaker.sp(c).getBoolean("auto", false)) return;
+            boolean autoW = WallpaperMaker.sp(c).getBoolean("auto", false), dnW = WallpaperMaker.sp(c).getBoolean("daynight", false);
+            if (!autoW && !dnW) return;
             if (!WallpaperMaker.sp(c).getBoolean("onWake", true)) return;
             wpWakeAt = now;
             WallpaperJob.ensure(c);
             wpWakeBusy = true;
             new Thread(() -> {
-                try { WallpaperMaker.run(c, false); } catch (Throwable ignored) { }
+                try { if (autoW) WallpaperMaker.run(c, false); else DayNight.apply(c, false); } catch (Throwable ignored) { }
                 finally { wpWakeBusy = false; }
             }).start();
         } catch (Throwable ignored) { }

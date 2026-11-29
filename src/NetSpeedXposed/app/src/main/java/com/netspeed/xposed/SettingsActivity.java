@@ -2955,8 +2955,29 @@ public class SettingsActivity extends Activity {
         try {
             SharedPreferences wp = WallpaperMaker.sp(this), dam = getSharedPreferences(DamJob.PREFS, 0);
             boolean auto = wp.getBoolean("auto", false);
-            if (!auto) add.accept(D, new String[]{"Automatic wallpaper", "off (nothing to check)"});
+            boolean dnOn = wp.getBoolean("daynight", false);
+            if (dnOn) {
+                boolean al = WallpaperJob.sunAlarmSet(this);
+                add.accept(al ? G : R, new String[]{"Sunrise / sunset alarm", al ? "set" : "missing; it is set again when you open this app"});
+                boolean jb = DayNight.scheduled(this);
+                add.accept(jb ? G : R, new String[]{"Day/night wallpaper job (every 15 min)", jb ? "scheduled" : "missing"});
+                long tr = wp.getLong("dnTry", 0), da = wp.getLong("dnAt", 0);
+                String err = wp.getString("dnErr", "");
+                add.accept(!err.isEmpty() ? R : tr == 0 ? Y : System.currentTimeMillis() - tr < 3 * 3600_000L ? G : Y, new String[]{"Day/night wallpaper", (tr == 0 ? "has not run since this version was installed" : "last ran " + ago(tr)) + (da > 0 ? "; last change " + ago(da) + ": " + wp.getString("dnMsg", "") : "") + (err.isEmpty() ? "" : "; error: " + err)});
+                try {
+                    double[] pp = DayNight.loc(this);
+                    String now = DayNight.isDay(pp[0], pp[1]) ? "day" : "night", set = wp.getString("dnMode", "?");
+                    add.accept(now.equals(set) ? G : R, new String[]{"Look now", "should be " + now + "; last set " + set});
+                } catch (Throwable ignored) { }
+            } else if (!auto) add.accept(D, new String[]{"Automatic wallpaper", "off (nothing to check)"});
             else {
+                try {
+                    double[] pp = DayNight.loc(this);
+                    boolean dayNow = DayNight.isDay(pp[0], pp[1]);
+                    boolean has = wp.contains("lastDay");
+                    boolean ld = wp.getBoolean("lastDay", true);
+                    add.accept(!has ? Y : ld == dayNow ? G : R, new String[]{"Map look", "should be " + (dayNow ? "day" : "night") + (has ? "; drawn as " + (ld ? "day" : "night") : "; no record yet") + (wp.getString("status", "ok").equals("ok") ? "" : "; last problem: " + wp.getString("status", ""))});
+                } catch (Throwable ignored) { }
                 boolean al = WallpaperJob.sunAlarmSet(this);
                 add.accept(al ? G : R, new String[]{"Sunrise / sunset alarm", al ? "set (switches day and night)" : "missing; it is set again when you open this app"});
                 boolean jb = WallpaperJob.scheduled(this);

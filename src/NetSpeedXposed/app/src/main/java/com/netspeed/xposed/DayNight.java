@@ -57,8 +57,17 @@ public class DayNight extends JobService {
     }
 
     /** Sets the pictures for the current part of the day and place. Only when something changed, unless force. */
+    static boolean scheduled(Context c) {
+        try {
+            JobScheduler js = c.getSystemService(JobScheduler.class);
+            if (js != null) for (JobInfo j : js.getAllPendingJobs()) if (j.getId() == JOB_ID) return true;
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
     static String apply(Context c, boolean force) {
         SharedPreferences sp = WallpaperMaker.sp(c);
+        try { sp.edit().putLong("dnTry", System.currentTimeMillis()).apply(); } catch (Throwable ignored) { }
         try {
             double[] p = loc(c);
             String mode = isDay(p[0], p[1]) ? "day" : "night";
@@ -83,8 +92,21 @@ public class DayNight extends JobService {
             if (pic) {
                 boolean h = set(c, wm, "home_" + mode, WallpaperManager.FLAG_SYSTEM);
                 boolean l = sky || set(c, wm, "lock_" + mode, WallpaperManager.FLAG_LOCK);
-                if (!h && !l) return "no " + mode + " pictures found";
                 msg = mode + " wallpapers set (Sahyadri pictures)";
+                if (!h || !l) {   // a picture file is missing: draw the live terrain map for that screen instead of leaving the old look
+                    boolean day = mode.equals("day");
+                    if (!h) {
+                        Bitmap home = TerrainMaker.draw(c, p[0], p[1], day, 10, WallpaperMaker.sp(c).getBoolean("card", false), null);
+                        wm.setBitmap(home, null, true, WallpaperManager.FLAG_SYSTEM);
+                        home.recycle();
+                    }
+                    if (!l) {
+                        Bitmap lock = TerrainMaker.draw(c, p[0], p[1], day, 9, false, null);
+                        wm.setBitmap(lock, null, true, WallpaperManager.FLAG_LOCK);
+                        lock.recycle();
+                    }
+                    msg = mode + " wallpapers set (no " + (!h ? "home" : "lock") + " " + mode + " picture file: live terrain used)";
+                }
             } else {
                 boolean day = mode.equals("day");
                 Bitmap home = TerrainMaker.draw(c, p[0], p[1], day, 10, WallpaperMaker.sp(c).getBoolean("card", false), null);
@@ -99,7 +121,7 @@ public class DayNight extends JobService {
             }
             if (sky) msg += "; " + SkyScene.applyLock(c, p[0], p[1]);
             sp.edit().putString("dnMode", mode).putString("dnKind", kind).putFloat("dnLat", (float) p[0]).putFloat("dnLon", (float) p[1])
-                    .putLong("dnAt", System.currentTimeMillis()).apply();
+                    .putLong("dnAt", System.currentTimeMillis()).putString("dnMsg", msg).remove("dnErr").apply();
             return msg;
         } catch (Throwable t) {
             String m = "Failed: " + t;

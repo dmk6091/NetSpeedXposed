@@ -31,10 +31,10 @@ final class PlaceInfo {
     /** Worker thread. Never null; fields are empty when nothing is known. */
     static Info lookup(Context c, SharedPreferences sp, double lat, double lon) {
         Info in = new Info();
-        String key = String.format(Locale.US, "%.2f,%.2f", Math.round(lat * 20) / 20.0, Math.round(lon * 20) / 20.0);
+        String key = String.format(Locale.US, "v2:%.2f,%.2f", Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0);   // about 1 km cells (it was 5 km, so a village you had passed named the next ones)
         try {
             String cached = sp.getString("plKey", "");
-            if (key.equals(cached) && System.currentTimeMillis() - sp.getLong("plAt", 0) < 30L * 86400_000L) {
+            if (key.equals(cached) && System.currentTimeMillis() - sp.getLong("plAt", 0) < 5L * 86400_000L) {
                 in.name = sp.getString("plName", ""); in.sub = sp.getString("plSub", ""); in.district = sp.getString("plDist", ""); in.state = sp.getString("plState", "");
             } else {
                 fetch(in, lat, lon);
