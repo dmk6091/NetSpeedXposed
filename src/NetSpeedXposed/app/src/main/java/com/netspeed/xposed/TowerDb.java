@@ -236,6 +236,8 @@ final class TowerDb {
             sLast = new double[]{l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 0, now};
             if (now - sSavedAt < 60_000) return;
             sSavedAt = now;
+            // The status bar (System UI) can always get a fresh fix; the app in the background often cannot. Share it for the app's wallpaper and lock screen.
+            try { android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_pos", l.getLatitude() + "|" + l.getLongitude() + "|" + now); } catch (Throwable ignored) { }
             try (FileWriter w = new FileWriter(lastFile(ctx))) {
                 w.write(sLast[0] + " " + sLast[1] + " " + sLast[2] + " " + (long) sLast[3]);
             }

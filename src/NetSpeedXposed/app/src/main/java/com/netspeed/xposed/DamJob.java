@@ -71,6 +71,20 @@ public class DamJob extends JobService {
         SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         try {
             android.location.Location l = TowerDb.myLocation(c);
+            if (l == null) {   // the app in the background often cannot get a fresh fix; the status bar shares the one it has
+                try {
+                    String g = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_pos");
+                    if (g != null) {
+                        String[] a = g.split("\\|");
+                        long at = Long.parseLong(a[2]);
+                        if (System.currentTimeMillis() - at < 30 * 60_000L) {
+                            double la = Double.parseDouble(a[0]), lo = Double.parseDouble(a[1]);
+                            sp.edit().putFloat("lat", (float) la).putFloat("lon", (float) lo).putLong("fixAt", at).apply();
+                            return new Object[]{la, lo, 0L, "position from the status bar"};
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
             // the first call only asks for a fix; give it a few seconds to arrive
             for (int i = 0; i < 8 && l == null; i++) {
                 try { Thread.sleep(1000); } catch (InterruptedException ie) { break; }
@@ -86,9 +100,11 @@ public class DamJob extends JobService {
                 }
             }
             if (l != null) {
+                long fixMs = l.getTime() > 0 ? Math.min(l.getTime(), System.currentTimeMillis()) : System.currentTimeMillis();
                 sp.edit().putFloat("lat", (float) l.getLatitude()).putFloat("lon", (float) l.getLongitude())
-                        .putLong("fixAt", System.currentTimeMillis()).apply();
-                return new Object[]{l.getLatitude(), l.getLongitude(), 0L, "GPS fix now"};
+                        .putLong("fixAt", fixMs).apply();
+                long ageMin = (System.currentTimeMillis() - fixMs) / 60000L;
+                return new Object[]{l.getLatitude(), l.getLongitude(), ageMin, ageMin < 10 ? "GPS fix now" : "old fix, " + ageMin + " min"};
             }
         } catch (Throwable ignored) { }
         if (sp.contains("lat")) {
