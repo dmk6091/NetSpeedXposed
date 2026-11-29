@@ -109,6 +109,7 @@ public class PredictionService extends AppPredictionService {
             if (!WallpaperMaker.sp(c).getBoolean("auto", false)) return;
             if (!WallpaperMaker.sp(c).getBoolean("onWake", true)) return;
             wpWakeAt = now;
+            WallpaperJob.ensure(c);
             wpWakeBusy = true;
             new Thread(() -> {
                 try { WallpaperMaker.run(c, false); } catch (Throwable ignored) { }

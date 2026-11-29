@@ -142,6 +142,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         sp = SettingsProvider.prefs(this);
+        try { WallpaperJob.ensure(getApplicationContext()); } catch (Throwable ignored) { }
         // integrity watcher notifications (Android 13+ asks once)
         try {
             UpdateJob.schedule(this);

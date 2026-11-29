@@ -43,11 +43,63 @@ public class WallpaperJob extends JobService {
                 if (d2 != day) break;
             }
             long wait = Math.max(60_000L, t - now + 60_000L);
+            try { setSunAlarm(c, now + wait); } catch (Throwable ignored) { }
             js.schedule(new JobInfo.Builder(SUN_ID, new ComponentName(c, WallpaperJob.class))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setMinimumLatency(wait).setOverrideDeadline(wait + 20 * 60_000L)
                     .setPersisted(true).build());
         } catch (Throwable ignored) { }
+    }
+
+    private static android.app.PendingIntent sunPi(Context c, int flags) {
+        android.content.Intent in = new android.content.Intent(c, SunAlarm.class).setAction("com.netspeed.xposed.SUN");
+        return android.app.PendingIntent.getBroadcast(c, 4716, in, flags | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** An alarm at the next sunrise or sunset: it wakes the phone out of Doze, which a job cannot do. */
+    private static void setSunAlarm(Context c, long at) {
+        android.app.AlarmManager am = c.getSystemService(android.app.AlarmManager.class);
+        if (am == null) return;
+        android.app.PendingIntent pi = sunPi(c, android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+        else am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+    }
+
+    static boolean sunAlarmSet(Context c) {
+        try { return sunPi(c, android.app.PendingIntent.FLAG_NO_CREATE) != null; } catch (Throwable t) { return false; }
+    }
+
+    /** Safe to call often: when the wallpaper is automatic, makes sure the 30-minute job and the sunrise / sunset alarm exist (they were only created when the switch was turned on, and are lost after a restart or force-stop). */
+    static void ensure(Context c) {
+        try {
+            if (!WallpaperMaker.sp(c).getBoolean("auto", false)) return;
+            if (!scheduled(c)) schedule(c, true);
+            else if (!sunAlarmSet(c)) scheduleSun(c);
+        } catch (Throwable ignored) { }
+    }
+
+    /** Fires at sunrise / sunset, and after a restart or app update. */
+    public static class SunAlarm extends android.content.BroadcastReceiver {
+        @Override
+        public void onReceive(Context c0, android.content.Intent i) {
+            final Context c = c0.getApplicationContext();
+            final String act = i.getAction();
+            final android.content.BroadcastReceiver.PendingResult pr = goAsync();
+            new Thread(() -> {
+                android.os.PowerManager.WakeLock wl = null;
+                try {
+                    android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
+                    if (pm != null) { wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "FieldAtlas:sun"); wl.acquire(90_000L); }
+                    if (!WallpaperMaker.sp(c).getBoolean("auto", false)) return;
+                    if ("com.netspeed.xposed.SUN".equals(act)) WallpaperMaker.run(c, false);
+                    schedule(c, true);   // boot / update: everything again; sun alarm: the next one
+                } catch (Throwable ignored) {
+                } finally {
+                    try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) { }
+                    pr.finish();
+                }
+            }).start();
+        }
     }
 
     static boolean scheduled(Context c) {
