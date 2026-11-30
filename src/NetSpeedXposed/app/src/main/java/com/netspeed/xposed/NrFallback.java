@@ -147,6 +147,7 @@ final class NrFallback {
         hLastB = b; hLastT = now;
         if (dt <= 0 || dt > 60_000) return;
         double kbps = d / 1024.0 / (dt / 1000.0);
+        if (kbps > 100_000) return;   // more than ~800 Mbit/s is a counter jump (modem or service restart), not real traffic
         double thr = Math.max(5, Cfg.i(Cfg.NR_HEAVY_KBPS, Cfg.D_NR_HEAVY_KBPS));
         boolean audio = false;
         try { android.media.AudioManager am = ctx.getSystemService(android.media.AudioManager.class); audio = am != null && am.isMusicActive(); } catch (Throwable ignored) { }
