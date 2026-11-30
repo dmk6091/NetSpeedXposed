@@ -205,14 +205,21 @@ final class DiscBlock {
     }
 
     /** Builds a hosts file from the list and mounts it over /system/etc/hosts with root. Returns the number of lines, or -1. */
+    /** Builds a hosts file and bind-mounts it over /system/etc/hosts in init, zygote and system_server namespaces. Returns lines, or -1. */
     static int applyRoot(Context c, DiscStore st) {
         try {
             Set<String> d = domains(c, st);
+            java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>(Arrays.asList(BASE));
+            for (String l : st.str("blk_custom", "").split("\n")) {
+                String t = host(l);
+                if (t.indexOf('.') > 0) order.add(t);
+            }
+            order.addAll(d);
             File f = new File(c.getFilesDir(), "hosts.txt");
             int n = 0;
             try (FileOutputStream out = new FileOutputStream(f)) {
                 out.write("# Field Atlas blocklist\n127.0.0.1 localhost\n::1 localhost\n".getBytes(StandardCharsets.UTF_8));
-                for (String x : d) {
+                for (String x : order) {
                     if (n >= MAX_HOSTS_LINES) break;
                     out.write(("0.0.0.0 " + x + "\n").getBytes(StandardCharsets.UTF_8));
                     n++;
@@ -225,10 +232,9 @@ final class DiscBlock {
             String src = f.getAbsolutePath();
             String cmd = "cp " + src + " /data/adb/disc_hosts && chmod 644 /data/adb/disc_hosts"
                     + " && chcon u:object_r:system_file:s0 /data/adb/disc_hosts;"
-                    + " (nsenter --mount=/proc/1/ns/mnt -- sh -c 'while umount /system/etc/hosts 2>/dev/null; do :; done') 2>/dev/null;"
-                    + " while umount /system/etc/hosts 2>/dev/null; do :; done;"
-                    + " nsenter --mount=/proc/1/ns/mnt -- mount -o bind /data/adb/disc_hosts /system/etc/hosts"
-                    + " || mount -o bind /data/adb/disc_hosts /system/etc/hosts;"
+                    + " for p in 1 $(pidof zygote zygote64 system_server); do"
+                    + " nsenter -t $p -m -- sh -c 'while umount /system/etc/hosts 2>/dev/null; do :; done;"
+                    + " mount -o bind /data/adb/disc_hosts /system/etc/hosts' 2>/dev/null; done;"
                     + " grep -q 'Field Atlas blocklist' /system/etc/hosts && echo FA_OK";
             String out = sh(cmd);
             return out.contains("FA_OK") ? n : -1;
@@ -238,7 +244,8 @@ final class DiscBlock {
     }
 
     static void removeRoot() {
-        sh("(nsenter --mount=/proc/1/ns/mnt -- sh -c 'while umount /system/etc/hosts 2>/dev/null; do :; done') 2>/dev/null;"
+        sh("for p in 1 $(pidof zygote zygote64 system_server); do"
+                + " nsenter -t $p -m -- sh -c 'while umount /system/etc/hosts 2>/dev/null; do :; done' 2>/dev/null; done;"
                 + " while umount /system/etc/hosts 2>/dev/null; do :; done; rm -f /data/adb/disc_hosts");
     }
 }

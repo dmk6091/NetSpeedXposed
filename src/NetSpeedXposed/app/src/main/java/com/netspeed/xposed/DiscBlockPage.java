@@ -206,6 +206,7 @@ final class DiscBlockPage {
                 });
             }).start();
         }), 6);
+        ui.add(c, ui.text("Apps using their own secure DNS (Chrome 'Secure DNS', Private DNS) skip the hosts file. Turn those off.", 11, ui.sub), 4);
         boolean rootOn = st.bool("blk_root", false);
         ui.add(c, ui.button(rootOn ? "Re-apply hosts file (root)" : "Apply hosts file (root)", false, ui.accent, v -> {
             ui.toast("Applying...");
@@ -214,7 +215,7 @@ final class DiscBlockPage {
                 a.runOnUiThread(() -> {
                     if (n >= 0) {
                         st.setBool("blk_root", true);
-                        ui.toast("Blocking " + n + " lines");
+                        ui.toast("Blocking " + n + " lines. Force-stop apps that still open sites, or reboot once.");
                     } else {
                         ui.toast("Root failed. Is Field Atlas allowed in your root manager?");
                     }
