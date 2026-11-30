@@ -17,6 +17,7 @@ import java.util.Set;
 public class DiscBlockService extends AccessibilityService {
     private DiscStore st;
     private long lastAction;
+    private long lastDbg;
     private Set<String> browsers = new HashSet<>();
     private long browsersAt;
 
@@ -72,6 +73,7 @@ public class DiscBlockService extends AccessibilityService {
                     StringBuilder urls = new StringBuilder();
                     boolean isBrowser = browsers().contains(pkg);
                     collect(r2, fields, page, urls, 0, isBrowser);
+                    debug(pkg, isBrowser, urls, fields, page);
                     if (DiscBlock.hasKeyword(st, fields.toString())
                             || (isBrowser && DiscBlock.hasKeyword(st, page.toString()))) {
                         kick("Blocked. Every woman is your sister.");
@@ -104,6 +106,21 @@ public class DiscBlockService extends AccessibilityService {
 
     private boolean isSystemUi(String pkg) {
         return pkg.equals("com.android.systemui") || pkg.contains("inputmethod") || pkg.contains("keyboard");
+    }
+
+    /** Keeps what the service last saw, so the blocker screen can show it. */
+    private void debug(String pkg, boolean isBrowser, StringBuilder urls, StringBuilder fields, StringBuilder page) {
+        long now = System.currentTimeMillis();
+        if (now - lastDbg < 2000) return;
+        lastDbg = now;
+        String u = urls.toString().replace('\n', ' ');
+        if (u.length() > 120) u = u.substring(0, 120);
+        String f = fields.toString().trim();
+        if (f.length() > 60) f = f.substring(0, 60);
+        st.setStr("blk_dbg", pkg + "\nbrowser: " + (isBrowser ? "yes" : "no") + "\naddresses read: "
+                + (u.isEmpty() ? "none" : u) + "\ntext boxes: " + (f.isEmpty() ? "none" : f)
+                + "\npage text: " + page.length() + " characters\nat " + DiscStore.day(now) + " "
+                + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date(now)));
     }
 
     private static boolean looksLikeHost(String t) {

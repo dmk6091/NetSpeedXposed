@@ -183,6 +183,10 @@ final class DiscBlockPage {
         File_status(c);
 
         ui.add(c, ui.text("Blocked so far: " + st.lng("blk_total", 0) + " times", 12, ui.sub), 12);
+
+        ui.add(c, ui.text("What the blocker last saw", 14, ui.fg), 16);
+        ui.add(c, ui.text(st.str("blk_dbg", "Nothing yet. Open a browser, then tap Refresh."), 12, ui.sub), 4);
+        ui.add(c, ui.button("Refresh", false, ui.accent, v -> a.refresh()), 6);
     }
 
     private void File_status(LinearLayout c) {
