@@ -66,7 +66,10 @@ public class DiscBlockService extends AccessibilityService {
             }
 
             if (st.bool("blk_sites", true) && !isSystemUi(pkg)) {
-                AccessibilityNodeInfo r2 = getRootInActiveWindow();
+                AccessibilityNodeInfo r2 = rootFor(pkg);
+                if (r2 == null) st.setStr("blk_dbg", pkg + "\nbrowser: " + (browsers().contains(pkg) ? "yes" : "no")
+                        + "\nno window content visible to the blocker\nat "
+                        + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()));
                 if (r2 != null) {
                     StringBuilder fields = new StringBuilder();
                     StringBuilder page = new StringBuilder();
@@ -102,6 +105,21 @@ public class DiscBlockService extends AccessibilityService {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /** The window of this app, found even when it is not the active one. */
+    private AccessibilityNodeInfo rootFor(String pkg) {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null && pkg.contentEquals(r.getPackageName() == null ? "" : r.getPackageName())) return r;
+        try {
+            java.util.List<android.view.accessibility.AccessibilityWindowInfo> ws = getWindows();
+            for (android.view.accessibility.AccessibilityWindowInfo w : ws) {
+                AccessibilityNodeInfo x = w.getRoot();
+                if (x != null && x.getPackageName() != null && pkg.contentEquals(x.getPackageName())) return x;
+            }
+        } catch (Throwable ignored) {
+        }
+        return r;
     }
 
     private boolean isSystemUi(String pkg) {
