@@ -26,10 +26,12 @@ final class DiscBlock {
 
     static final String LIST_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts";
     static final String SHORT_PLEDGE = "Every woman is my sister. I choose my goals over my urges.";
-    static final int MAX_HOSTS_LINES = 60000;
+    static final String LIST2_URL = "https://raw.githubusercontent.com/blocklistproject/Lists/master/porn.txt";
+    static final int MAX_HOSTS_LINES = 150000;
 
     static final String[] KEYWORDS = {"porn", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "hentai", "brazzers",
-            "chaturbate", "stripchat", "nsfw", "camgirl"};
+            "chaturbate", "stripchat", "nsfw", "camgirl", "xxx", "chudai", "bhabhi", "desisex", "indiansex", "sexvideo",
+            "sexstor", "blowjob", "nudes"};
     static final String[] BASE = {"pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com",
             "spankbang.com", "eporner.com", "chaturbate.com", "stripchat.com", "onlyfans.com", "hentaihaven.xxx"};
 
@@ -155,17 +157,22 @@ final class DiscBlock {
 
     // ------------------------------------------------------------ blocklist file and root hosts
 
-    /** Downloads the adult-sites list and keeps only the domain names. Returns how many. */
-    static int download(Context c) throws Exception {
-        HttpURLConnection con = (HttpURLConnection) new URL(LIST_URL).openConnection();
+    private static boolean broadEnough(String d) {
+        String[] p = d.split("\\.");
+        if (p.length <= 2) return true;
+        return p.length == 3 && p[2].length() == 2
+                && (p[1].equals("co") || p[1].equals("com") || p[1].equals("org") || p[1].equals("net")
+                || p[1].equals("in") || p[1].equals("ac") || p[1].equals("or"));
+    }
+
+    private static int readList(String url, boolean onlyBroad, java.util.LinkedHashSet<String> out) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(15000);
-        con.setReadTimeout(60000);
+        con.setReadTimeout(90000);
         if (con.getResponseCode() != 200) throw new Exception("GitHub answered " + con.getResponseCode());
-        File tmp = new File(c.getFilesDir(), "blocklist.tmp");
         int n = 0;
         try (InputStream in = con.getInputStream();
-             BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-             FileOutputStream out = new FileOutputStream(tmp)) {
+             BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String l;
             while ((l = r.readLine()) != null) {
                 l = l.trim();
@@ -175,18 +182,30 @@ final class DiscBlock {
                 if (!(p[0].equals("0.0.0.0") || p[0].equals("127.0.0.1"))) continue;
                 String d = p[1].toLowerCase(Locale.ROOT);
                 if (d.indexOf('.') <= 0 || d.equals("localhost") || d.equals("0.0.0.0")) continue;
-                out.write((d + "\n").getBytes(StandardCharsets.UTF_8));
-                n++;
+                if (onlyBroad && !broadEnough(d)) continue;
+                if (out.add(d)) n++;
             }
         }
-        if (n < 100) {
-            tmp.delete();
-            throw new Exception("The list looked empty");
+        return n;
+    }
+
+    /** Downloads two adult-site lists (the second one thinned to main domains) and saves the names. Returns how many. */
+    static int download(Context c) throws Exception {
+        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
+        readList(LIST_URL, false, all);
+        try {
+            readList(LIST2_URL, true, all);
+        } catch (Exception ignored) {
+        }
+        if (all.size() < 100) throw new Exception("The list looked empty");
+        File tmp = new File(c.getFilesDir(), "blocklist.tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            for (String d : all) out.write((d + "\n").getBytes(StandardCharsets.UTF_8));
         }
         File dst = new File(c.getFilesDir(), "blocklist.txt");
         dst.delete();
         if (!tmp.renameTo(dst)) throw new Exception("Couldn't save the list");
-        return n;
+        return all.size();
     }
 
     private static String sh(String cmd) {
