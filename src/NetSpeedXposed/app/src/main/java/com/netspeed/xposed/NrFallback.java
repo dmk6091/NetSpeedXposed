@@ -408,7 +408,10 @@ final class NrFallback {
                 }
             };
             // only privileged senders (System UI) can reach it
-            ctx.registerReceiver(r, new IntentFilter(ACTION), "android.permission.MODIFY_PHONE_STATE", null,
+            // own thread: the telephony calls refuse to run on the main thread ("will deadlock")
+            android.os.HandlerThread ht = new android.os.HandlerThread("nr-switch");
+            ht.start();
+            ctx.registerReceiver(r, new IntentFilter(ACTION), "android.permission.MODIFY_PHONE_STATE", new android.os.Handler(ht.getLooper()),
                     Context.RECEIVER_EXPORTED);
             XposedBridge.log(TAG + "phone service receiver ready");
         } catch (Throwable t) {
