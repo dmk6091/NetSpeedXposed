@@ -69,11 +69,21 @@ public class DiscBlockService extends AccessibilityService {
                 if (r2 != null) {
                     StringBuilder fields = new StringBuilder();
                     StringBuilder page = new StringBuilder();
-                    collect(r2, fields, page, 0, browsers().contains(pkg));
+                    StringBuilder urls = new StringBuilder();
+                    boolean isBrowser = browsers().contains(pkg);
+                    collect(r2, fields, page, urls, 0, isBrowser);
                     if (DiscBlock.hasKeyword(st, fields.toString())
-                            || (browsers().contains(pkg) && DiscBlock.hasKeyword(st, page.toString()))) {
+                            || (isBrowser && DiscBlock.hasKeyword(st, page.toString()))) {
                         kick("Blocked. Every woman is your sister.");
                         return;
+                    }
+                    if (isBrowser) {
+                        for (String u : urls.toString().split("\n")) {
+                            if (u.length() > 3 && DiscBlock.matches(this, st, u, "")) {
+                                kick("Adult site blocked. Every woman is your sister.");
+                                return;
+                            }
+                        }
                     }
                 }
             }
@@ -96,18 +106,32 @@ public class DiscBlockService extends AccessibilityService {
         return pkg.equals("com.android.systemui") || pkg.contains("inputmethod") || pkg.contains("keyboard");
     }
 
-    /** Collects text typed in input boxes, and (for browsers) all visible page text. */
-    private void collect(AccessibilityNodeInfo n, StringBuilder fields, StringBuilder page, int depth, boolean pageToo) {
+    private static boolean looksLikeHost(String t) {
+        if (t.length() < 4 || t.length() > 200 || t.indexOf(' ') >= 0 || t.indexOf('.') < 0) return false;
+        String h = DiscBlock.host(t);
+        return h.matches("[a-z0-9-]+(\\.[a-z0-9-]+)+");
+    }
+
+    /** Collects text typed in input boxes, plus (for browsers) all visible text, descriptions and anything that looks like an address. */
+    private void collect(AccessibilityNodeInfo n, StringBuilder fields, StringBuilder page, StringBuilder urls, int depth, boolean pageToo) {
         if (n == null || depth > 30 || page.length() > 20000) return;
         CharSequence t = n.getText();
+        CharSequence d = n.getContentDescription();
         if (t != null && t.length() > 0 && t.length() < 500) {
-            if (n.isEditable()) fields.append(t).append(' ');
-            else if (pageToo) page.append(t).append(' ');
+            String ts = t.toString();
+            if (n.isEditable()) fields.append(ts).append(' ');
+            else if (pageToo) page.append(ts).append(' ');
+            if (pageToo && looksLikeHost(ts.trim())) urls.append(ts.trim()).append('\n');
+        }
+        if (pageToo && d != null && d.length() > 0 && d.length() < 300) {
+            String ds = d.toString();
+            page.append(ds).append(' ');
+            if (looksLikeHost(ds.trim())) urls.append(ds.trim()).append('\n');
         }
         for (int i = 0; i < n.getChildCount(); i++) {
             AccessibilityNodeInfo c = n.getChild(i);
             if (c != null) {
-                collect(c, fields, page, depth + 1, pageToo);
+                collect(c, fields, page, urls, depth + 1, pageToo);
                 c.recycle();
             }
         }
