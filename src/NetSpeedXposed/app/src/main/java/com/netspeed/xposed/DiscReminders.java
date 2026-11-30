@@ -40,6 +40,10 @@ public class DiscReminders extends BroadcastReceiver {
             } catch (Throwable ignored) {
             }
             try {
+                DiscDns.sync(c);
+            } catch (Throwable ignored) {
+            }
+            try {
                 final DiscStore s = new DiscStore(c);
                 if (DiscBlock.on(s) && s.bool("blk_sites", true) && s.bool("blk_root", false)) {
                     final PendingResult pr = goAsync();

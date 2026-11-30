@@ -76,6 +76,7 @@ final class DiscBlockPage {
             ui.add(c, ui.button("Turn blocker ON", true, ui.accent, v -> {
                 st.setBool("blk_on", true);
                 st.setLng("blk_off_at", 0);
+                DiscDns.sync(a);
                 ui.toast("Blocker is on");
                 a.refresh();
             }), 12);
@@ -210,6 +211,22 @@ final class DiscBlockPage {
                 });
             }).start();
         }), 6);
+        boolean dns = st.bool("blk_dns", false);
+        ui.add(c, ui.text("Keyword filter (root): blocks any adult name or keyword in every browser and app, even new mirror sites.", 12, ui.sub), 10);
+        ui.add(c, ui.button(dns ? "Keyword filter: ON" : "Keyword filter: OFF", dns, ui.accent, v -> {
+            boolean cur = st.bool("blk_dns", false);
+            if (cur && DiscBlock.on(st)) {
+                ui.toast("Locked while the blocker is on");
+                return;
+            }
+            st.setBool("blk_dns", !cur);
+            st.setStr("blk_dns_status", "");
+            DiscDns.sync(a);
+            a.refresh();
+        }), 6);
+        String ds = st.str("blk_dns_status", "");
+        if (dns) ui.add(c, ui.text((ds.isEmpty() ? "Starting..." : ds) + "  Names blocked so far: " + st.lng("blk_dns_total", 0)
+                + (st.str("blk_dns_last", "").isEmpty() ? "" : ". Last: " + st.str("blk_dns_last", "")), 12, ui.sub), 4);
         ui.add(c, ui.text("Apps using their own secure DNS (Chrome 'Secure DNS', Private DNS) skip the hosts file. Turn those off.", 11, ui.sub), 4);
         boolean rootOn = st.bool("blk_root", false);
         ui.add(c, ui.button(rootOn ? "Re-apply hosts file (root)" : "Apply hosts file (root)", false, ui.accent, v -> {
@@ -240,6 +257,7 @@ final class DiscBlockPage {
                     if (DiscBlock.normalize(e.getText().toString()).equals(DiscBlock.normalize(DiscBlock.SHORT_PLEDGE))) {
                         st.setBool("blk_on", false);
                         st.setLng("blk_off_at", 0);
+                        DiscDns.sync(a);
                         if (st.bool("blk_root", false)) {
                             st.setBool("blk_root", false);
                             new Thread(DiscBlock::removeRoot).start();
