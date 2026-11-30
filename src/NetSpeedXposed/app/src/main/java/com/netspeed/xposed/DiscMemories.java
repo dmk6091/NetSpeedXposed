@@ -253,7 +253,7 @@ public final class DiscMemories {
                     lat = loc.getLatitude();
                     lon = loc.getLongitude();
                     hasLoc = true;
-                    ex.setGpsInfo(loc);
+                    setGps(ex, lat, lon);
                 }
                 ex.saveAttributes();
             }
@@ -267,6 +267,23 @@ public final class DiscMemories {
             p.put(rec);
             st.savePhotos(p);
         }
+    }
+
+    /** Writes a position into the photo's EXIF tags (the framework class has no setter for it). */
+    private static void setGps(ExifInterface ex, double lat, double lon) {
+        ex.setAttribute(ExifInterface.TAG_GPS_LATITUDE, dms(lat));
+        ex.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, lat >= 0 ? "N" : "S");
+        ex.setAttribute(ExifInterface.TAG_GPS_LONGITUDE, dms(lon));
+        ex.setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, lon >= 0 ? "E" : "W");
+    }
+
+    private static String dms(double v) {
+        v = Math.abs(v);
+        int d = (int) v;
+        double mf = (v - d) * 60;
+        int m = (int) mf;
+        long sec = Math.round((mf - m) * 60 * 10000);
+        return d + "/1," + m + "/1," + sec + "/10000";
     }
 
     private Location locationNow() {
