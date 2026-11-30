@@ -36,6 +36,22 @@ public class DiscReminders extends BroadcastReceiver {
                 DiscWidgets.refreshAll(c);
             } catch (Throwable ignored) {
             }
+            try {
+                final DiscStore s = new DiscStore(c);
+                if (DiscBlock.on(s) && s.bool("blk_sites", true) && s.bool("blk_root", false)) {
+                    final PendingResult pr = goAsync();
+                    final Context ctx = c.getApplicationContext();
+                    new Thread(() -> {
+                        try {
+                            DiscBlock.applyRoot(ctx, s);
+                        } catch (Throwable ignored) {
+                        } finally {
+                            pr.finish();
+                        }
+                    }).start();
+                }
+            } catch (Throwable ignored) {
+            }
         }
     }
 

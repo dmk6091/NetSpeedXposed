@@ -52,6 +52,7 @@ final class DiscMore {
         out.addView(ui.bold("More", 28, ui.fg));
         ui.add(out, ui.text("Reminders, badges, patterns and backup.", 13, ui.sub), 2);
         reminders(out);
+        new DiscBlockPage(a).build(out);
         badges(out);
         triggers(out);
         slipLog(out);
