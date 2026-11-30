@@ -518,6 +518,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "Accurate distance while riding", "Distance today (TR) uses the phone's GPS every ~3 seconds while you are on the move, "
                 + "so bends are followed and the total is within a few percent. Switches off by itself after 2 minutes of standing still. "
                 + "A little battery while riding", Cfg.RIDE_ACC, Cfg.D_RIDE_ACC);
+        button(c, "Network switch log and data users", true, v -> showNetLog());
         toggle(c, "Weak 5G → 4G (quota-guarded)", "When the data SIM's 5G is weak for 20 s, switch it to 4G, retry 5G after "
                 + "3 min (longer if it keeps failing). Stops once 4G data today reaches the limit below, so a 5G-unlimited / "
                 + "4G-capped plan isn't eaten. The bar shows 4G·used while it's on. Needs \"Phone Services\" in LSPosed; reboot once",
