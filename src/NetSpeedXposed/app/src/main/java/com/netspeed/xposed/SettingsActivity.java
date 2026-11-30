@@ -2988,7 +2988,7 @@ public class SettingsActivity extends Activity {
                 for (java.util.Map.Entry<Integer, Long> e : l) {
                     if (e.getValue() < 1024 * 100 || n >= 8) break;
                     String[] pk2 = getPackageManager().getPackagesForUid(e.getKey());
-                    String nm = e.getKey() == 1000 ? "Android system" : e.getKey() == 0 ? "Root" : pk2 != null && pk2.length > 0 ? pk2[0] : "uid " + e.getKey();
+                    String nm = e.getKey() == -5 ? "Hotspot / USB tethering" : e.getKey() == -4 ? "Removed apps" : e.getKey() == 1000 ? "Android system" : e.getKey() == 0 ? "Root" : pk2 != null && pk2.length > 0 ? pk2[0] : "uid " + e.getKey();
                     try { if (pk2 != null && pk2.length > 0) nm = String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pk2[0], 0))); } catch (Throwable ignored) { }
                     r.append(nm).append("  ").append(String.format(java.util.Locale.US, "%.1f MB", e.getValue() / 1048576.0)).append("\n");
                     n++;
