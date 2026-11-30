@@ -174,6 +174,41 @@
             </intent-filter>
         </receiver>
 
+        <!-- Discipline: streak, urge help, strict task reminders, goals, photo memories, widgets. -->
+        <activity android:name=".DisciplineActivity" android:label="Discipline" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".DiscUrgeActivity" android:label="Urge help" android:exported="false" />
+        <receiver android:name=".DiscReminders" android:exported="false" />
+        <receiver android:name=".DiscReminders$Boot" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".DiscWidgets$Streak" android:label="Discipline: streak" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/disc_widget_streak" />
+        </receiver>
+        <receiver android:name=".DiscWidgets$Urge" android:label="Discipline: urge button" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/disc_widget_urge" />
+        </receiver>
+        <receiver android:name=".DiscWidgets$Tasks" android:label="Discipline: today's tasks" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/disc_widget_tasks" />
+        </receiver>
+        <receiver android:name=".DiscWidgets$Countdown" android:label="Discipline: Done countdown" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/disc_widget_countdown" />
+        </receiver>
+
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription"
             android:value="Field Atlas: status bar with signal, towers, weather, sky and earth facts" />

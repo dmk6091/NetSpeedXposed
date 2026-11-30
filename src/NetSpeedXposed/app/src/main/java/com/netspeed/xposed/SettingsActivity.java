@@ -802,6 +802,23 @@ public class SettingsActivity extends Activity {
             View pad = new View(this);
             row.addView(pad, new LinearLayout.LayoutParams(0, 1, 1f));
         }
+        // Discipline: its own screens (streak, urge help, strict reminders, goals, photo memories)
+        LinearLayout disc = new LinearLayout(this);
+        disc.setOrientation(LinearLayout.VERTICAL);
+        disc.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable dg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF2E3A59, 0xFF1B2238});
+        dg.setCornerRadius(dp(20));
+        disc.setBackground(dg);
+        disc.addView(text("\uD83C\uDFAF", 26, 0xFFFFFFFF));
+        TextView dn = text("Discipline", 16, 0xFFFFFFFF);
+        dn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        dn.setPadding(0, dp(6), 0, 0);
+        disc.addView(dn);
+        disc.addView(text("streak, urge help, daily tasks, goals, memories", 12, 0xFFB8C7D8));
+        disc.setOnClickListener(v -> startActivity(new Intent(this, DisciplineActivity.class)));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(104));
+        dlp.setMargins(dp(5), dp(5), dp(5), dp(5));
+        home.addView(disc, dlp);
     }
 
     private void showPage(int p) {

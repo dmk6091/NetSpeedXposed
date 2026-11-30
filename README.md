@@ -13,6 +13,13 @@ Everything is built automatically and published in three separate releases:
 Device: Poco F7 (onyx), root with KernelSU, Zygisk + LSPosed. Magisk/KernelSU zips are installed from the root manager
 (Modules > Install, then reboot). `.apk` files are LSPosed modules (install, enable in LSPosed, tick the scope, restart System UI).
 
+## Discipline (inside Field Atlas)
+
+Open Field Atlas, then the **Discipline** tile. Streak and relapse log, urge button with a 15 minute timer and panic mode,
+daily tasks with strict repeating reminders, goals (Done visit countdown, ring vow, exams, wishlist, marriage fund, spending, parents),
+photo memories with date, time and place, weekly review, badges, and four home screen widgets (streak, urge button, today's tasks, Done countdown).
+All data stays on the phone; **More > Save backup** writes a file to Downloads.
+
 ## For AOSP-based ROMs (Lunaris, crDroid, etc.)
 
 | File | What it does | Kind |
