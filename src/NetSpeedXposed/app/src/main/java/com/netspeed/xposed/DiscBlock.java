@@ -73,7 +73,8 @@ final class DiscBlock {
 
     /** Chosen apps are blocked at night and, if set, while a focus block runs. */
     static boolean appsBlockedNow(DiscStore st) {
-        return nightNow(st) || (st.bool("blk_focus", true) && st.focusEnd() > System.currentTimeMillis());
+        return nightNow(st) || DiscWake.blockWindow(st)
+                || (st.bool("blk_focus", true) && st.focusEnd() > System.currentTimeMillis());
     }
 
     static String normalize(String s) {

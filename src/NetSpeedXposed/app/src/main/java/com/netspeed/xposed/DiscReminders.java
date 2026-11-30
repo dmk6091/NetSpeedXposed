@@ -27,6 +27,8 @@ public class DiscReminders extends BroadcastReceiver {
     static final String A_TOGGLE = "com.netspeed.xposed.DISC_TOGGLE";
     static final String A_FOCUS = "com.netspeed.xposed.DISC_FOCUS";
     static final String A_VISIT = "com.netspeed.xposed.DISC_VISIT";
+    static final String A_WAKE = "com.netspeed.xposed.DISC_WAKE";
+    static final String A_BED = "com.netspeed.xposed.DISC_BED";
 
     /** Re-arms every alarm after a reboot or an update. */
     public static class Boot extends BroadcastReceiver {
@@ -84,6 +86,12 @@ public class DiscReminders extends BroadcastReceiver {
                 if (now) cancelNotification(c, id);
                 scheduleNext(c, t);
                 DiscWidgets.refreshAll(c);
+            } else if (A_WAKE.equals(act)) {
+                DiscWake.schedule(c);
+                if (DiscWake.on(st)) c.startForegroundService(new Intent(c, DiscWakeService.class));
+            } else if (A_BED.equals(act)) {
+                DiscWake.schedule(c);
+                if (DiscWake.on(st) && DiscWake.bedOn(st)) notifyBed(c);
             } else if (A_VISIT.equals(act)) {
                 notifyVisit(c, st);
                 scheduleVisit(c);
@@ -179,6 +187,16 @@ public class DiscReminders extends BroadcastReceiver {
         }
     }
 
+    static void notifyBed(Context c) {
+        channel(c);
+        Notification n = new Notification.Builder(c, CH)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("Bedtime")
+                .setContentText("Put your phone across the room. Your alarm needs you out of bed.")
+                .setAutoCancel(true).build();
+        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(96, n);
+    }
+
     static void notifyVisit(Context c, DiscStore st) {
         channel(c);
         Intent open = new Intent(c, DisciplineActivity.class).putExtra("tab", 2)
@@ -194,6 +212,7 @@ public class DiscReminders extends BroadcastReceiver {
 
     public static void scheduleAll(Context c) {
         scheduleVisit(c);
+        DiscWake.schedule(c);
         DiscStore st = new DiscStore(c);
         JSONArray a = st.tasks();
         for (int i = 0; i < a.length(); i++) {

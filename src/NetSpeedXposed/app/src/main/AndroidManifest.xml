@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- Integrity watcher: a notification when an app checks Play Integrity. -->
@@ -177,6 +182,10 @@
         <!-- Discipline: streak, urge help, strict task reminders, goals, photo memories, widgets. -->
         <activity android:name=".DisciplineActivity" android:label="Discipline" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".DiscUrgeActivity" android:label="Urge help" android:exported="false" />
+        <activity android:name=".DiscWakeActivity" android:label="Wake up" android:exported="false"
+            android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop"
+            android:excludeFromRecents="true" />
+        <service android:name=".DiscWakeService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <receiver android:name=".DiscReminders" android:exported="false" />
         <receiver android:name=".DiscReminders$Boot" android:exported="true">
             <intent-filter>
