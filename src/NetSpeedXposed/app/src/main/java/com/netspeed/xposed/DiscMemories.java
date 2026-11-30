@@ -253,7 +253,7 @@ public final class DiscMemories {
                     lat = loc.getLatitude();
                     lon = loc.getLongitude();
                     hasLoc = true;
-                    ex.setLatLong(lat, lon);
+                    ex.setGpsInfo(loc);
                 }
                 ex.saveAttributes();
             }
