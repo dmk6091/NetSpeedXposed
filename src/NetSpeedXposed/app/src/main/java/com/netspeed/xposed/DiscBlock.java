@@ -28,6 +28,7 @@ final class DiscBlock {
     static final String SHORT_PLEDGE = "Every woman is my sister. I choose my goals over my urges.";
     static final String LIST2_URL = "https://raw.githubusercontent.com/blocklistproject/Lists/master/porn.txt";
     static final int MAX_HOSTS_LINES = 150000;
+    static final int MAX_STORED = 200000;
 
     static final String[] KEYWORDS = {"porn", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "hentai", "brazzers",
             "chaturbate", "stripchat", "nsfw", "camgirl", "xxx", "chudai", "bhabhi", "desisex", "indiansex", "sexvideo",
@@ -95,7 +96,7 @@ final class DiscBlock {
         String custom = st.str("blk_custom", "");
         String key = f.lastModified() + ":" + f.length() + ":" + custom.hashCode();
         if (cache != null && key.equals(cacheKey)) return cache;
-        Set<String> s = new HashSet<>(Arrays.asList(BASE));
+        Set<String> s = new java.util.LinkedHashSet<>(Arrays.asList(BASE));
         if (f.exists()) {
             try (BufferedReader r = new BufferedReader(new FileReader(f))) {
                 String l;
@@ -183,6 +184,7 @@ final class DiscBlock {
                 String d = p[1].toLowerCase(Locale.ROOT);
                 if (d.indexOf('.') <= 0 || d.equals("localhost") || d.equals("0.0.0.0")) continue;
                 if (onlyBroad && !broadEnough(d)) continue;
+                if (out.size() >= MAX_STORED) break;
                 if (out.add(d)) n++;
             }
         }
