@@ -130,6 +130,14 @@ final class DiscBlock {
         return s;
     }
 
+    static boolean hasKeyword(DiscStore st, String text) {
+        String low = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        if (low.isEmpty()) return false;
+        for (String k : KEYWORDS) if (low.contains(k)) return true;
+        for (String k : customKeywords(st)) if (low.contains(k)) return true;
+        return false;
+    }
+
     /** urlText is the address bar; allText is the address bar plus any text typed on the page. */
     static boolean matches(Context c, DiscStore st, String urlText, String allText) {
         String low = allText == null ? "" : allText.toLowerCase(Locale.ROOT);

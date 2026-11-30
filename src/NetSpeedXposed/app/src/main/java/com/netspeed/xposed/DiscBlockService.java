@@ -58,6 +58,26 @@ public class DiscBlockService extends AccessibilityService {
                 return;
             }
 
+            if (st.bool("blk_sites", true) && e.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                    && e.getText() != null && DiscBlock.hasKeyword(st, e.getText().toString())) {
+                kick("Blocked. You typed something you promised to avoid.");
+                return;
+            }
+
+            if (st.bool("blk_sites", true) && !isSystemUi(pkg)) {
+                AccessibilityNodeInfo r2 = getRootInActiveWindow();
+                if (r2 != null) {
+                    StringBuilder fields = new StringBuilder();
+                    StringBuilder page = new StringBuilder();
+                    collect(r2, fields, page, 0, browsers().contains(pkg));
+                    if (DiscBlock.hasKeyword(st, fields.toString())
+                            || (browsers().contains(pkg) && DiscBlock.hasKeyword(st, page.toString()))) {
+                        kick("Blocked. Every woman is your sister.");
+                        return;
+                    }
+                }
+            }
+
             if (st.bool("blk_sites", true) && browsers().contains(pkg)) {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root == null) return;
@@ -69,6 +89,27 @@ public class DiscBlockService extends AccessibilityService {
                 }
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private boolean isSystemUi(String pkg) {
+        return pkg.equals("com.android.systemui") || pkg.contains("inputmethod") || pkg.contains("keyboard");
+    }
+
+    /** Collects text typed in input boxes, and (for browsers) all visible page text. */
+    private void collect(AccessibilityNodeInfo n, StringBuilder fields, StringBuilder page, int depth, boolean pageToo) {
+        if (n == null || depth > 30 || page.length() > 20000) return;
+        CharSequence t = n.getText();
+        if (t != null && t.length() > 0 && t.length() < 500) {
+            if (n.isEditable()) fields.append(t).append(' ');
+            else if (pageToo) page.append(t).append(' ');
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c != null) {
+                collect(c, fields, page, depth + 1, pageToo);
+                c.recycle();
+            }
         }
     }
 
