@@ -44,6 +44,7 @@ final class DiscGoalsPage {
         out.addView(ui.bold("Goals", 28, ui.fg));
         ui.add(out, ui.text("What you are working towards. Set your own dates and amounts.", 13, ui.sub), 2);
         timeline(out);
+        new DiscVisit(a).build(out);
         vow(out);
         exams(out);
         parents(out);
@@ -95,6 +96,7 @@ final class DiscGoalsPage {
             row.addView(ui.text(s, 13, col));
             row.setOnClickListener(v -> ui.pickDateTime(a, x.optLong("t"), tt -> {
                 st.setTimeOf(id, tt);
+                if (id.equals("done")) DiscReminders.scheduleVisit(a);
                 a.refresh();
             }));
             row.setOnLongClickListener(v -> {

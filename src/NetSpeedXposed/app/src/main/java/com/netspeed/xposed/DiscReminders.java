@@ -26,6 +26,7 @@ public class DiscReminders extends BroadcastReceiver {
     static final String A_DONE = "com.netspeed.xposed.DISC_DONE";
     static final String A_TOGGLE = "com.netspeed.xposed.DISC_TOGGLE";
     static final String A_FOCUS = "com.netspeed.xposed.DISC_FOCUS";
+    static final String A_VISIT = "com.netspeed.xposed.DISC_VISIT";
 
     /** Re-arms every alarm after a reboot or an update. */
     public static class Boot extends BroadcastReceiver {
@@ -83,6 +84,9 @@ public class DiscReminders extends BroadcastReceiver {
                 if (now) cancelNotification(c, id);
                 scheduleNext(c, t);
                 DiscWidgets.refreshAll(c);
+            } else if (A_VISIT.equals(act)) {
+                notifyVisit(c, st);
+                scheduleVisit(c);
             } else if (A_FOCUS.equals(act)) {
                 if (st.finishFocus()) notifyFocusDone(c);
                 DiscWidgets.refreshAll(c);
@@ -144,7 +148,52 @@ public class DiscReminders extends BroadcastReceiver {
         }
     }
 
+    /** Alarm for the Done visit date, and each year after it when the yearly return is on. */
+    public static void scheduleVisit(Context c) {
+        DiscStore st = new DiscStore(c);
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 80, new Intent(c, DiscReminders.class).setAction(A_VISIT),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        long t = st.timeOf("done");
+        long now = System.currentTimeMillis();
+        if (t == 0) {
+            am.cancel(pi);
+            return;
+        }
+        if (t <= now) {
+            if (!st.bool("visit_yearly", false)) {
+                am.cancel(pi);
+                return;
+            }
+            Calendar cal = Calendar.getInstance();
+            cal.setTimeInMillis(t);
+            while (cal.getTimeInMillis() <= now) cal.add(Calendar.YEAR, 1);
+            t = cal.getTimeInMillis();
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms())
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi);
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi);
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi);
+        }
+    }
+
+    static void notifyVisit(Context c, DiscStore st) {
+        channel(c);
+        Intent open = new Intent(c, DisciplineActivity.class).putExtra("tab", 2)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, 81, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(c, CH)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("Today is your Done viewpoint day")
+                .setContentText("Go to the spot. Open your letter and take the same photo.")
+                .setContentIntent(pi).setAutoCancel(true).build();
+        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(81, n);
+    }
+
     public static void scheduleAll(Context c) {
+        scheduleVisit(c);
         DiscStore st = new DiscStore(c);
         JSONArray a = st.tasks();
         for (int i = 0; i < a.length(); i++) {

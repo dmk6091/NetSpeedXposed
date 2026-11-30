@@ -399,7 +399,7 @@ public final class DiscMemories {
         return lp;
     }
 
-    private List<JSONObject> sorted() {
+    List<JSONObject> sorted() {
         JSONArray p = st.photos();
         List<JSONObject> l = new ArrayList<>();
         for (int i = 0; i < p.length(); i++) {
@@ -427,7 +427,7 @@ public final class DiscMemories {
 
     // ------------------------------------------------------------ viewer and edits
 
-    private JSONObject find(String f) {
+    JSONObject find(String f) {
         JSONArray p = st.photos();
         for (int i = 0; i < p.length(); i++) {
             JSONObject x = p.optJSONObject(i);
