@@ -201,6 +201,9 @@ final class Cfg {
     static final String NR_NETCHECK = "nr_netcheck";   static final boolean D_NR_NETCHECK = true;
     static final String AUTO_SIM = "auto_sim";         static final boolean D_AUTO_SIM = false;
     static final String NR_QUOTA_MB = "nr_quota_mb";   static final int D_NR_QUOTA_MB = 1500;
+    static final String NR_HEAVY = "nr_heavy";         static final boolean D_NR_HEAVY = true;    // heavy use (audio playing, steady data, hotspot) keeps / puts the data SIM on 5G, screen on or off
+    static final String NR_HEAVY_KBPS = "nr_heavy_kbps"; static final int D_NR_HEAVY_KBPS = 30;   // steady data rate that counts as heavy
+    static final String NR_HEAVY_HOLD = "nr_heavy_hold"; static final int D_NR_HEAVY_HOLD = 2;     // minutes to stay on 5G after heavy use stops
     /** OpenCelliD access token (pk.…), stored only on the phone. Empty = not used. */
     static final String OCID_KEY = "ocid_key";
     static final String WAPI_KEY = "wapi_key";

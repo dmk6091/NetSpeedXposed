@@ -93,9 +93,115 @@ final class NrFallback {
         return Math.max(100, Cfg.i(Cfg.NR_QUOTA_MB, Cfg.D_NR_QUOTA_MB)) * 1_000_000L;
     }
 
+    // ---- switch log, shown in the app (Health and "Network switch log")
+    private static final java.util.ArrayDeque<String> LOG = new java.util.ArrayDeque<>();
+    private static boolean logLoaded;
+
+    static void ev(Context ctx, String text) {
+        try {
+            synchronized (LOG) {
+                if (!logLoaded) {
+                    logLoaded = true;
+                    String g = android.provider.Settings.Global.getString(ctx.getContentResolver(), "netspeed_nrlog");
+                    if (g != null && !g.isEmpty()) { String[] a = g.split(";"); for (int i = a.length - 1; i >= 0; i--) LOG.addFirst(a[i]); }
+                }
+                LOG.addFirst(System.currentTimeMillis() + "|" + text.replace(';', ',').replace('|', ' '));
+                while (LOG.size() > 20) LOG.removeLast();
+                android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_nrlog", String.join(";", LOG));
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    // ---- heavy use: audio playing, steady data or a hotspot. Runs with the screen off too, because the tick below only runs with the screen on.
+    static volatile long heavyUntil;                 // SystemClock.elapsedRealtime() until which we count as heavy
+    static volatile int quotaState;                  // 0 fine, 1 over 80% of the 4G limit, 2 on pace to pass it, 3 over it
+    private static java.util.concurrent.ScheduledExecutorService hex;
+    private static long hLastB = -1, hLastT;
+    private static int hHigh, hAud;
+    private static boolean hWasHeavy;
+    private static final Object LOCK = new Object();
+
+    private static void startHeavy(final Context ctx) {
+        if (hex != null) return;
+        hex = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "nr-heavy"); t.setDaemon(true); return t; });
+        hex.scheduleWithFixedDelay(() -> { try { heavyTick(ctx); } catch (Throwable t) { XposedBridge.log(TAG + "heavy: " + t); } }, 20, 20, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static boolean tetherUp() {
+        try {
+            for (java.util.Enumeration<java.net.NetworkInterface> e = java.net.NetworkInterface.getNetworkInterfaces(); e != null && e.hasMoreElements(); ) {
+                java.net.NetworkInterface n = e.nextElement();
+                String nm = n.getName();
+                if (n.isUp() && (nm.startsWith("ap") || nm.startsWith("swlan") || nm.startsWith("rndis") || nm.startsWith("bt-pan") || nm.startsWith("ncm")) && n.getInetAddresses().hasMoreElements()) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    private static void heavyTick(Context ctx) {
+        if (!Cfg.b(Cfg.NR_HEAVY, Cfg.D_NR_HEAVY)) { heavyUntil = 0; hWasHeavy = false; return; }
+        long now = SystemClock.elapsedRealtime();
+        long b = TrafficStats.getMobileRxBytes() + TrafficStats.getMobileTxBytes();
+        long dt = hLastT == 0 ? 0 : now - hLastT;
+        long d = (hLastB >= 0 && b >= hLastB) ? b - hLastB : 0;
+        hLastB = b; hLastT = now;
+        if (dt <= 0 || dt > 60_000) return;
+        double kbps = d / 1024.0 / (dt / 1000.0);
+        double thr = Math.max(5, Cfg.i(Cfg.NR_HEAVY_KBPS, Cfg.D_NR_HEAVY_KBPS));
+        boolean audio = false;
+        try { android.media.AudioManager am = ctx.getSystemService(android.media.AudioManager.class); audio = am != null && am.isMusicActive(); } catch (Throwable ignored) { }
+        hHigh = kbps >= thr ? hHigh + 1 : 0;
+        hAud = audio && kbps >= 6 ? hAud + 1 : 0;
+        String why = "";
+        if (hAud >= 2) why = "audio playing, " + Math.round(kbps) + " KB/s";
+        else if (hHigh >= 3) why = "steady data, " + Math.round(kbps) + " KB/s";
+        else if (kbps >= 10 && tetherUp()) why = "hotspot in use, " + Math.round(kbps) + " KB/s";
+        boolean heavy = !why.isEmpty();
+        long holdMs = Math.max(1, Cfg.i(Cfg.NR_HEAVY_HOLD, Cfg.D_NR_HEAVY_HOLD)) * 60_000L;
+        if (heavy) heavyUntil = now + holdMs;
+        boolean holding = now < heavyUntil;
+        if (heavy && !hWasHeavy) ev(ctx, "heavy use: " + why);
+        else if (!holding && hWasHeavy) ev(ctx, "heavy use over");
+        hWasHeavy = holding;
+        quotaState = quotaStateNow();
+        publishQ(ctx);
+        if (holding) {
+            synchronized (LOCK) {
+                if (active && !pausedNow(ctx, activeSub)) {   // we had left 5G out: give it back, the data is better on the unlimited side
+                    send(ctx, activeSub, true, "5G allowed again: " + (why.isEmpty() ? "heavy use" : why));
+                    active = false;
+                    lastSwitch = now;
+                    weakSince = 0;
+                }
+            }
+        }
+    }
+
+    private static void publishQ(Context ctx) {
+        try {
+            long left = Math.max(0, heavyUntil - SystemClock.elapsedRealtime());
+            android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_nrq", used4g + "|" + limitBytes() + "|" + quotaState + "|" + (left / 1000) + "|" + (active ? 1 : 0) + "|" + System.currentTimeMillis());
+        } catch (Throwable ignored) { }
+    }
+
+    private static int quotaStateNow() {
+        long lim = limitBytes();
+        if (used4g >= lim) return 3;
+        java.util.Calendar k = java.util.Calendar.getInstance();
+        double f = (k.get(java.util.Calendar.HOUR_OF_DAY) * 3600 + k.get(java.util.Calendar.MINUTE) * 60 + k.get(java.util.Calendar.SECOND)) / 86400.0;
+        if (used4g >= 0.3 * lim && f >= 0.1 && used4g / f > lim * 1.2) return 2;
+        if (used4g >= 0.8 * lim) return 1;
+        return 0;
+    }
+
     /** Worker thread with each fresh SIM reading. */
     static void tick(Context ctx, List<Bands.Sim> sims, int dataSlot) {
+        synchronized (LOCK) { tick0(ctx, sims, dataSlot); }
+    }
+
+    private static void tick0(Context ctx, List<Bands.Sim> sims, int dataSlot) {
         load(ctx);
+        startHeavy(ctx);
         long now = SystemClock.elapsedRealtime();
         if (day != today()) { day = today(); used4g = 0; used5g = 0; nrMs = 0; allMs = 0; save(ctx); }
         if (monthKey != month()) { monthKey = month(); m4g = 0; m5g = 0; save(ctx); }
@@ -129,16 +235,18 @@ final class NrFallback {
         } catch (Throwable t) { XposedBridge.log(TAG + "auto data switch: " + t); }
 
         boolean enabled = Cfg.b(Cfg.NR_FALLBACK, Cfg.D_NR_FALLBACK);
-        boolean overQuota = used4g >= limitBytes();
+        quotaState = quotaStateNow();
+        publishQ(ctx);
+        boolean overQuota = quotaState >= 2;   // over the limit, or on pace to pass it: stay on 5G
         if (d == null || d.sub < 0) return;
         // after a System UI restart we don't know what we left switched: always allow 5G once
-        if (!restored) { restored = true; send(ctx, d.sub, true); }
+        if (!restored) { restored = true; send(ctx, d.sub, true, "System UI restarted: 5G allowed"); }
 
         // manual choice: lock 5G allowed / 4G only and leave the automatic part alone until it is set back
         int mode = Cfg.i(Cfg.NR_MODE, Cfg.D_NR_MODE);
         if (mode != 0) {
             if (forcedMode != mode || forcedSub != d.sub) {
-                send(ctx, d.sub, mode == 1);
+                send(ctx, d.sub, mode == 1, mode == 1 ? "manual: always allow 5G" : "manual: force 4G");
                 forcedMode = mode;
                 forcedSub = d.sub;
             }
@@ -149,7 +257,7 @@ final class NrFallback {
             return;
         }
         if (forcedMode != 0) {
-            send(ctx, forcedSub >= 0 ? forcedSub : d.sub, true);
+            send(ctx, forcedSub >= 0 ? forcedSub : d.sub, true, "back to automatic: 5G allowed");
             forcedMode = 0;
             forcedSub = -1;
             active = false;
@@ -164,7 +272,7 @@ final class NrFallback {
         if (active) {
             boolean give = !enabled || overQuota || d.sub != activeSub || now - fellAt >= retryMs;
             if (give) {
-                send(ctx, activeSub, true);
+                send(ctx, activeSub, true, !enabled ? "5G allowed: automatic switching paused" : quotaState == 3 ? "5G allowed: 4G limit reached" : quotaState == 2 ? "5G allowed: 4G use on pace to pass the limit" : d.sub != activeSub ? "5G allowed: data SIM changed" : "5G tried again after " + (retryMs / 60_000L) + " min");
                 active = false;
                 lastSwitch = now;
                 weakSince = 0;
@@ -190,11 +298,12 @@ final class NrFallback {
         } else {
             noNet = 0;
         }
+        if (weak && now < heavyUntil && noNet < 3) weak = false;   // heavy use right now (audio, steady data, hotspot): stay on 5G, the 4G limit is the thing to protect
         if (onNr && !weak && now - lastSwitch > 5 * 60_000L) retryMs = 3 * 60_000L;   // 5G held up: reset back-off
         if (!weak) { weakSince = 0; return; }
         if (weakSince == 0) { weakSince = now; return; }
         if (now - weakSince < 20_000 || now - lastSwitch < 60_000) return;
-        send(ctx, d.sub, false);
+        send(ctx, d.sub, false, "weak 5G for 20 s: " + (noNet >= 3 ? "no internet" : d.dbm + " dBm" + (Float.isNaN(d.snr) ? "" : ", SNR " + Math.round(d.snr))) + ", 4G for now");
         active = true;
         activeSub = d.sub;
         fellAt = lastSwitch = now;
@@ -245,6 +354,11 @@ final class NrFallback {
         } catch (Throwable t) {
             XposedBridge.log(TAG + "auto switch send failed: " + t);
         }
+    }
+
+    private static void send(Context ctx, int sub, boolean allowNr, String why) {
+        ev(ctx, "SIM " + sub + ": " + why);
+        send(ctx, sub, allowNr);
     }
 
     private static void send(Context ctx, int sub, boolean allowNr) {

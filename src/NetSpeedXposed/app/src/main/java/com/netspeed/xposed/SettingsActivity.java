@@ -442,6 +442,7 @@ public class SettingsActivity extends Activity {
         button(c, "Battery cost of Field Atlas", false, v -> showCost());
         toggle(c, "Daily backup to Downloads", "Saves settings, distance history and tower log every day; keeps the last 7 days (FieldAtlas-backup-Mon.json ...).", "auto_backup", false);
         button(c, "Health: is everything running?", false, v -> showHealth());
+        button(c, "Network switch log and data users", false, v -> showNetLog());
         button(c, "Distance history (km per day)", false, v -> showDistanceHistory());
         button(c, "TR check: compare with your trip meter", false, v -> showTrCheck());
         button(c, "Back up all settings to Downloads", false, v -> backupSettings());
@@ -521,6 +522,10 @@ public class SettingsActivity extends Activity {
                 + "3 min (longer if it keeps failing). Stops once 4G data today reaches the limit below, so a 5G-unlimited / "
                 + "4G-capped plan isn't eaten. The bar shows 4G·used while it's on. Needs \"Phone Services\" in LSPosed; reboot once",
                 Cfg.NR_FALLBACK, Cfg.D_NR_FALLBACK);
+        toggle(c, "Heavy use keeps 5G on", "Music or video playing on mobile data (screen on or off), steady downloading or a hotspot "
+                + "counts as heavy use. While it lasts the phone stays on 5G (unlimited), and 5G is given back if the fallback had "
+                + "switched to 4G. Back to normal a few minutes after it stops. Needs \"Phone Services\" in LSPosed",
+                Cfg.NR_HEAVY, Cfg.D_NR_HEAVY);
         choice(c, "5G / 4G mode", Cfg.NR_MODE, Cfg.D_NR_MODE, new String[]{"Automatic",
                 "Always allow 5G (fallback off)", "Force 4G (5G off)"});
         toggle(c, "Check the internet, not just the signal", "Weak 5G also counts when the connection carries no data: "
@@ -673,6 +678,8 @@ public class SettingsActivity extends Activity {
         choice(c, "Corner beside the SIMs", Cfg.CORNER, Cfg.D_CORNER, new String[]{"Off",
                 "5G share today (5G over %)", "Signal quality now (Q over %)"});
         slider(c, "4G data limit for the fallback", "MB", Cfg.NR_QUOTA_MB, Cfg.D_NR_QUOTA_MB, 200, 2000);
+        slider(c, "Heavy use: data speed that counts", "KB/s", Cfg.NR_HEAVY_KBPS, Cfg.D_NR_HEAVY_KBPS, 10, 200);
+        slider(c, "Heavy use: stay on 5G after it stops", "min", Cfg.NR_HEAVY_HOLD, Cfg.D_NR_HEAVY_HOLD, 1, 10);
         textField(c, "OpenCelliD token (optional)", "Backup database with better coverage. Paste the "
                 + "token from my.opencellid.org (starts with pk.). Stays on this phone.", Cfg.OCID_KEY, "pk.…", true, "https://my.opencellid.org/");
         textField(c, "WeatherAPI.com key (optional)", "Free key from weatherapi.com. When set, temperature, condition, "
@@ -2940,6 +2947,58 @@ public class SettingsActivity extends Activity {
     }
 
     /** Health: what is running, with the last time each thing worked. */
+    private void showNetLog() {
+        final android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        String lg = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_nrlog");
+        sb.append("Last switches (newest first)\n\n");
+        if (lg == null || lg.isEmpty()) sb.append("Nothing yet. Entries appear when the phone leaves or returns to 5G, or heavy use starts or ends.\n");
+        else for (String e : lg.split(";")) {
+            int k = e.indexOf('|'); if (k < 0) continue;
+            try {
+                long t = Long.parseLong(e.substring(0, k));
+                sb.append(new java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(t))).append("  ").append(e.substring(k + 1)).append("\n\n");
+            } catch (Throwable ignored) { }
+        }
+        sb.append("\nTop mobile data users today\n\n");
+        final TextView t = text("", 14, fg);
+        t.setText(sb);
+        t.setPadding(dp(18), dp(10), dp(18), dp(10));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(t);
+        new AlertDialog.Builder(this).setTitle("Network switch log").setView(sv).setPositiveButton("Close", null).show();
+        new Thread(() -> {
+            String res;
+            try {
+                String pk = getPackageName();
+                runSu("pm grant " + pk + " android.permission.READ_PHONE_STATE; appops set " + pk + " GET_USAGE_STATS allow; true");
+                android.app.usage.NetworkStatsManager ns = getSystemService(android.app.usage.NetworkStatsManager.class);
+                java.util.Calendar k = java.util.Calendar.getInstance();
+                k.set(java.util.Calendar.HOUR_OF_DAY, 0); k.set(java.util.Calendar.MINUTE, 0); k.set(java.util.Calendar.SECOND, 0); k.set(java.util.Calendar.MILLISECOND, 0);
+                long from = k.getTimeInMillis(), to = System.currentTimeMillis();
+                java.util.HashMap<Integer, Long> m = new java.util.HashMap<>();
+                android.app.usage.NetworkStats st = ns.querySummary(android.net.ConnectivityManager.TYPE_MOBILE, null, from, to);
+                android.app.usage.NetworkStats.Bucket b = new android.app.usage.NetworkStats.Bucket();
+                while (st.hasNextBucket()) { st.getNextBucket(b); m.merge(b.getUid(), b.getRxBytes() + b.getTxBytes(), Long::sum); }
+                st.close();
+                java.util.ArrayList<java.util.Map.Entry<Integer, Long>> l = new java.util.ArrayList<>(m.entrySet());
+                java.util.Collections.sort(l, (x, y) -> Long.compare(y.getValue(), x.getValue()));
+                StringBuilder r = new StringBuilder();
+                int n = 0;
+                for (java.util.Map.Entry<Integer, Long> e : l) {
+                    if (e.getValue() < 1024 * 100 || n >= 8) break;
+                    String[] pk2 = getPackageManager().getPackagesForUid(e.getKey());
+                    String nm = e.getKey() == 1000 ? "Android system" : e.getKey() == 0 ? "Root" : pk2 != null && pk2.length > 0 ? pk2[0] : "uid " + e.getKey();
+                    try { if (pk2 != null && pk2.length > 0) nm = String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pk2[0], 0))); } catch (Throwable ignored) { }
+                    r.append(nm).append("  ").append(String.format(java.util.Locale.US, "%.1f MB", e.getValue() / 1048576.0)).append("\n");
+                    n++;
+                }
+                res = n == 0 ? "No app used more than 0.1 MB of mobile data today." : r + "\nThese are all mobile data (4G and 5G together); the phone does not split them per app.";
+            } catch (Throwable ex) { res = "Could not read it (" + ex.getClass().getSimpleName() + "). It needs root to allow usage access."; }
+            final String fin = res;
+            runOnUiThread(() -> t.append(fin));
+        }).start();
+    }
+
     private void showHealth() {
         final int G = 0xFF3CCD64, Y = 0xFFFFC332, R = 0xFFF55046, D = 0xFF8A94A6;
         android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
@@ -2999,6 +3058,14 @@ public class SettingsActivity extends Activity {
                 String[] a = tc.split("\\|");
                 long lf = Long.parseLong(a[10]);
                 add.accept(lf == 0 ? Y : System.currentTimeMillis() - lf < 10 * 60_000L ? G : Y, new String[]{"TR check running", lf == 0 ? "no fix counted yet" : "last fix " + ago(lf)});
+            }
+            String nq = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_nrq");
+            if (nq != null && nq.split("\\|").length >= 6) {
+                String[] a = nq.split("\\|");
+                long u = Long.parseLong(a[0]), lim = Long.parseLong(a[1]); int st = Integer.parseInt(a[2]);
+                long leftMb = Math.max(0, (lim - u) / 1000000L);
+                String why = st == 3 ? "4G limit reached: 5G stays on" : st == 2 ? "4G use is on pace to pass the limit: staying on 5G" : st == 1 ? "over 80% of the 4G limit used" : "within the limit";
+                add.accept(st == 0 ? G : st == 1 ? Y : R, new String[]{"4G left today: " + leftMb + " MB of " + (lim / 1000000L), why + (Long.parseLong(a[3]) > 0 ? "; heavy use now" : "") + "; updated " + ago(Long.parseLong(a[5]))});
             }
             android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
             boolean free = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
