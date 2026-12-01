@@ -424,6 +424,7 @@ final class TerrainMaker {
         if (showLegend) drawLegend(cv, W, H, day, showDams, showParks);
         WpStatus.step(5);
         MapNames.sharedUsed = null;
+        IndiaMap.topFrac = z >= 10 ? 0.09f : 0.22f;   // home picture: only the status bar; lock and wide pictures keep room for the clock
         try { if (WallpaperMaker.sp(c).getBoolean("names", true)) MapNames.draw(c, cv, W, H, lat, lon, z, ox, oy, S, day, halfKm); } catch (Throwable ignored) { }
         RegionNames.lastUsed = null;
         if (showCities && halfKm > 40) try { RegionNames.draw(cv, W, H, lat, lon, z, ox, oy, S, day); } catch (Throwable ignored) { }

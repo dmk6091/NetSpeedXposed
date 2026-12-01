@@ -44,6 +44,8 @@ final class MapNames {
             l.kind = PASS; l.lat = (Double) g[1]; l.lon = (Double) g[2]; l.rank = 0; l.text = (String) g[0];
             all.add(l);
         }
+        osmHills = new ArrayList<>();
+        if (halfKm > 60 && halfKm <= 150) try { osmPeakNames(c, lat, lon, halfKm); } catch (Throwable t) { WpStatus.note("hill names from OpenStreetMap skipped: " + (String.valueOf(t.getMessage()).contains("busy") ? "servers busy" : t.getClass().getSimpleName())); }
         if (halfKm <= 60) try { osm(c, all, lat, lon, halfKm, z); } catch (Throwable t) {
             WpStatus.note("peaks, lakes, wetland, river and forest names skipped: " + (String.valueOf(t.getMessage()).contains("busy") ? "OpenStreetMap servers busy" : t.getClass().getSimpleName()));
         }
@@ -65,7 +67,9 @@ final class MapNames {
             for (Object[] k : RegionNames.PEAKS) known.add(new float[]{(float) ((WallpaperMaker.worldX((Double) k[2], z) - ox) * S), (float) ((WallpaperMaker.worldY((Double) k[1], z) - oy) * S)});
             for (Object[] k : IndiaData.PEAKS) known.add(new float[]{(float) ((WallpaperMaker.worldX((Double) k[2], z) - ox) * S), (float) ((WallpaperMaker.worldY((Double) k[1], z) - oy) * S)});
             String[] nameOf = new String[dp.size()];
-            for (Object[] h : HILLS) {
+            List<Object[]> hillList = new ArrayList<>(osmHills);   // real names from OpenStreetMap first, then the built-in list
+            hillList.addAll(java.util.Arrays.asList(HILLS));
+            for (Object[] h : hillList) {
                 float hx = (float) ((WallpaperMaker.worldX((Double) h[2], z) - ox) * S), hy = (float) ((WallpaperMaker.worldY((Double) h[1], z) - oy) * S);
                 int bi = -1; double bdist = near3;
                 for (int i = 0; i < dp.size(); i++) {
@@ -102,7 +106,7 @@ final class MapNames {
         Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         List<RectF> used = new ArrayList<>();
-        used.add(new RectF(0, 0, W, H * 0.22f));                           // clock and status bar
+        used.add(new RectF(0, 0, W, H * IndiaMap.topFrac));                           // clock and status bar
         used.add(new RectF(0, H * 0.955f, W, H));                          // credit line only: names may sit under icons and dock
         IndiaMap.reserve(used, W, H); // legend
         // the big faint region names (SAHYADRI ...) are written afterwards: keep their room free
@@ -386,6 +390,39 @@ final class MapNames {
             L l = new L();
             l.kind = FAULT; l.text = clip(f[0] + " fault"); l.lat = (Double) f[1]; l.lon = (Double) f[2]; l.rank = 1;
             out.add(l);
+        }
+    }
+
+    static volatile List<Object[]> osmHills = new ArrayList<>();   // {name, lat, lon}
+
+    /** Named peaks only, for the wide map (the full name query is only used on the close-up map). Cached for 30 days. */
+    private static void osmPeakNames(Context c, double lat, double lon, double halfKm) throws Exception {
+        double dLat = halfKm / 110.57, dLon = halfKm / (111.32 * Math.cos(Math.toRadians(lat)));
+        String bb = String.format(Locale.US, "(%.4f,%.4f,%.4f,%.4f)", lat - dLat, lon - dLon, lat + dLat, lon + dLon);
+        File f = new File(c.getCacheDir(), String.format(Locale.US, "peaknames_%.1f_%.1f_%d.json", lat, lon, Math.round(halfKm / 10)));
+        String js = null;
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 30 * 24 * 3600_000L) {
+            try { js = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8"); } catch (Throwable ignored) { }
+        }
+        if (js == null) {
+            String q = "[out:json][timeout:40];node[\"natural\"=\"peak\"][\"name\"]" + bb + ";out tags center 400;";
+            String enc = java.net.URLEncoder.encode(q, "UTF-8");
+            for (String ep : new String[]{"https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"}) {
+                try {
+                    String r = Geo.get(ep + "?data=" + enc, patient ? 30_000 : 11_000);
+                    if (r.contains("\"elements\"")) { js = r; break; }
+                } catch (Throwable ignored) { }
+            }
+            if (js == null) throw new java.io.IOException("OpenStreetMap busy");
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(f)) { fo.write(js.getBytes("UTF-8")); } catch (Throwable ignored) { }
+        }
+        org.json.JSONArray els = new org.json.JSONObject(js).getJSONArray("elements");
+        for (int i = 0; i < els.length(); i++) {
+            org.json.JSONObject e = els.getJSONObject(i), tg = e.optJSONObject("tags");
+            if (tg == null || !e.has("lat")) continue;
+            String nm = tg.optString("name:en", tg.optString("name", ""));
+            if (nm.isEmpty()) continue;
+            osmHills.add(new Object[]{nm, e.getDouble("lat"), e.getDouble("lon")});
         }
     }
 

@@ -24,6 +24,8 @@ final class IndiaMap {
     static volatile boolean dedupe = false;
     /** Rows of the colour key (4 when it only has the land cover entries). */
     static volatile int legendRows = 4;
+    /** Share of the screen height kept free at the top for the clock: 0.22 normally, less on the home picture. */
+    static volatile float topFrac = 0.22f;
 
     static float legendBottom(int W, int H) {
         float u = W / 1080f;
@@ -306,7 +308,7 @@ final class IndiaMap {
         final boolean tags = halfKm <= 150 && (rivers || dams || parks) && optList;
         if (used == null) {
             used = new ArrayList<>();
-            used.add(new RectF(0, 0, W, H * 0.22f));
+            used.add(new RectF(0, 0, W, H * topFrac));
             used.add(new RectF(0, H * 0.955f, W, H));
             used.addAll(RegionNames.noteRects);
             reserve(used, W, H);

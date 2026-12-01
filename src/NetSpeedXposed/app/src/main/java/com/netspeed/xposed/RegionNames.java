@@ -40,6 +40,7 @@ final class RegionNames {
             {"Dehu", 18.714, 73.765}, {"Kothrud", 18.507, 73.807}, {"Katraj", 18.450, 73.860}, {"Uruli Kanchan", 18.480, 74.150},
             {"Lonand", 18.040, 74.180}, {"Nira", 18.150, 74.230}, {"Shirwal", 18.150, 73.980}, {"Khed Shivapur", 18.340, 73.810},
             {"Ghodegaon", 19.000, 73.700}, {"Ambegaon", 19.040, 73.740}, {"Kasara", 19.650, 73.470}, {"Murbad", 19.250, 73.390},
+            {"Otur", 19.2217, 73.9609}, {"Lavasa", 18.4056, 73.5086}, {"Mulshi", 18.5133, 73.5167}, {"Khed (Rajgurunagar)", 18.862, 73.883},
     };
 
     static String dir8(double northKm, double eastKm) {
@@ -118,7 +119,7 @@ final class RegionNames {
         halo.setColor(day ? 0xD2FFFFFF : 0xDC000000);
         Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
         List<RectF> used = MapNames.sharedUsed != null ? MapNames.sharedUsed : new ArrayList<>();   // one collision list for every label source
-        used.add(new RectF(0, 0, W, H * 0.22f));
+        used.add(new RectF(0, 0, W, H * IndiaMap.topFrac));
         used.add(new RectF(0, H * 0.955f, W, H));
         IndiaMap.reserve(used, W, H);
         used.add(new RectF(W / 2f - 60 * u, H * 0.5f - 60 * u, W / 2f + 60 * u, H * 0.5f + 60 * u));
