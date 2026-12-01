@@ -1635,7 +1635,8 @@ final class ReadableBar extends View {
                     String lt = (lm / 60) + "h " + (lm % 60) + "m";
                     float gx = clkEnd + 5;
                     if (dayNow) glyph(c, G_SUN, gx, y(P1A) - 12, 15, yellow()); else moon(c, gx + 8, y(P1A) - 12, 7, moonPhase());
-                    textB(c, lt, gx + 26, y(P1A) - 15, 50, 17, semi, fade(dayNow ? yellow() : blue(), 0.85f));
+                    float ltEnd = textB(c, lt, gx + 24, y(P1A) - 15, 50, 17, semi, fade(dayNow ? yellow() : blue(), 0.85f));
+                    wdEnd = Math.max(wdEnd, ltEnd);   // the temperatures start after this text, so it never touches them
                 }
             }
         } catch (Throwable ignored) { }
@@ -2173,10 +2174,10 @@ final class ReadableBar extends View {
             its.add(new Item(4, 24).t("UP ", 14, semi, dim).t(up, 22, bold, teal()));
         }
         if (x1 - x0 < 60) return;
-        // shrink the whole row a little (down to 76%) before dropping anything, so SK / TR / UP stay when Bluetooth etc. take room
+        // shrink the whole row a little (down to 66%) before dropping anything, so SK / TR / UP stay when Bluetooth etc. take room
         float tot = 0;
         for (Item it : its) tot += it.w();
-        float[] sc = {1f, 0.92f, 0.85f, 0.78f};
+        float[] sc = {1f, 0.92f, 0.85f, 0.78f, 0.72f, 0.66f};   // shrink further before dropping SK / UP
         float use = sc[sc.length - 1];
         for (float f : sc) {
             float gp2 = f == 1f ? 14 : 8;
