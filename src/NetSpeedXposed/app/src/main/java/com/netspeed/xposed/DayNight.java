@@ -46,12 +46,52 @@ public class DayNight extends JobService {
         } catch (Throwable t) { android.util.Log.w("FieldAtlasWp", "daynight schedule failed: " + t); }
     }
 
+
+    /** Sets a wallpaper with an exact crop box, then (with root) reads back what the system stored for the home screen and retries once if the crop is wrong. */
+    static void setHome(Context c, WallpaperManager wm, Bitmap b, int flags) throws Exception {
+        android.graphics.Rect full = new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight());
+        wm.setBitmap(b, full, true, flags);
+        if ((flags & WallpaperManager.FLAG_SYSTEM) == 0) return;
+        int w = b.getWidth(), h = b.getHeight();
+        String r = cropNow(w, h);
+        if (r.startsWith("wrong")) {
+            try { Thread.sleep(800); } catch (InterruptedException ignored) { }
+            wm.setBitmap(b, full, true, flags);
+            r = cropNow(w, h);
+            r = r.startsWith("ok") ? "ok after a second try" : r;
+        }
+        try { WallpaperMaker.sp(c).edit().putString("cropMsg", r).putLong("cropAt", System.currentTimeMillis()).apply(); } catch (Throwable ignored) { }
+    }
+
+    /** "ok", "wrong: ..." or "not checked" for the home screen's stored crop box (needs root; never blocks long). */
+    static String cropNow(int w, int h) {
+        try {
+            Process pr = Runtime.getRuntime().exec(new String[]{"su", "-c", "dumpsys wallpaper"});
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(pr.getInputStream()));
+            boolean sys = false;
+            String line, found = null;
+            long end = System.currentTimeMillis() + 8000;
+            while (found == null && System.currentTimeMillis() < end && (line = br.readLine()) != null) {
+                if (line.startsWith("System wallpaper state")) sys = true;
+                else if (line.startsWith("Lock wallpaper state") || line.startsWith("Fallback")) sys = false;
+                else if (sys && line.trim().startsWith("mCropHint=Rect(")) found = line.trim();
+            }
+            pr.destroy();
+            if (found == null) return "not checked";
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Rect\\((-?\\d+), (-?\\d+) - (-?\\d+), (-?\\d+)\\)").matcher(found);
+            if (!m.find()) return "not checked";
+            int cw = Integer.parseInt(m.group(3)) - Integer.parseInt(m.group(1)), ch = Integer.parseInt(m.group(4)) - Integer.parseInt(m.group(2));
+            if (cw == 0 && ch == 0) return "ok";
+            return cw == w && ch == h ? "ok" : "wrong: crop " + cw + "x" + ch + ", picture " + w + "x" + h;
+        } catch (Throwable t) { return "not checked"; }
+    }
+
     private static boolean set(Context c, WallpaperManager wm, String name, int flag) throws Exception {
         File f = new File(c.getFilesDir(), "wp/" + name + ".png");
         if (!f.exists()) return false;
         Bitmap b = BitmapFactory.decodeFile(f.getPath());
         if (b == null) return false;
-        wm.setBitmap(b, new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight()), true, flag);
+        setHome(c, wm, b, flag);
         b.recycle();
         return true;
     }
@@ -97,7 +137,7 @@ public class DayNight extends JobService {
                     boolean day = mode.equals("day");
                     if (!h) {
                         Bitmap home = TerrainMaker.draw(c, p[0], p[1], day, 10, WallpaperMaker.sp(c).getBoolean("card", false), null);
-                        wm.setBitmap(home, new android.graphics.Rect(0, 0, home.getWidth(), home.getHeight()), true, WallpaperManager.FLAG_SYSTEM);
+                        setHome(c, wm, home, WallpaperManager.FLAG_SYSTEM);
                         home.recycle();
                     }
                     if (!l) {
@@ -110,7 +150,7 @@ public class DayNight extends JobService {
             } else {
                 boolean day = mode.equals("day");
                 Bitmap home = TerrainMaker.draw(c, p[0], p[1], day, 10, WallpaperMaker.sp(c).getBoolean("card", false), null);
-                wm.setBitmap(home, new android.graphics.Rect(0, 0, home.getWidth(), home.getHeight()), true, WallpaperManager.FLAG_SYSTEM);
+                setHome(c, wm, home, WallpaperManager.FLAG_SYSTEM);
                 home.recycle();
                 if (!sky) {
                     Bitmap lock = TerrainMaker.draw(c, p[0], p[1], day, 9, false, null);

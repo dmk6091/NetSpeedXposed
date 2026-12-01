@@ -222,7 +222,7 @@ final class WallpaperMaker {
             int flags = tg == 1 ? WallpaperManager.FLAG_SYSTEM : tg == 2 ? WallpaperManager.FLAG_LOCK : (WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK);
             boolean skyLock = sp.getInt("lockSky", 0) == 0 && (flags & WallpaperManager.FLAG_LOCK) != 0;
             if (skyLock) flags &= ~WallpaperManager.FLAG_LOCK;
-            if (flags != 0) wm.setBitmap(b, new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight()), true, flags);
+            if (flags != 0) DayNight.setHome(c, wm, b, flags);
             try {   // a small copy for the preview in the app
                 int pw = 540;
                 Bitmap sm = Bitmap.createScaledBitmap(b, pw, Math.max(1, b.getHeight() * pw / b.getWidth()), true);
