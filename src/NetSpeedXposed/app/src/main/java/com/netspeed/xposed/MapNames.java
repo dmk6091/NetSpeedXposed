@@ -415,7 +415,7 @@ final class MapNames {
             org.json.JSONObject e = els.getJSONObject(i), tg = e.optJSONObject("tags");
             if (tg == null || !e.has("lat")) continue;
             String nm = tg.optString("name:en", tg.optString("name", ""));
-            if (nm.isEmpty()) continue;
+            if (nm.isEmpty() || !nm.matches("[\\p{IsLatin}\\p{N}\\p{P}\\p{Zs}]+")) continue;   // English or Latin-script names only (no Devanagari mixed in)
             osmHills.add(new Object[]{nm, e.getDouble("lat"), e.getDouble("lon")});
         }
     }
