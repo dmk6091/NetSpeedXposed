@@ -164,6 +164,7 @@ final class RegionNames {
         }
         int[] shownBand = new int[3];
         if (extraFrom < 0) { extraFrom = CITIES.length; for (int i = 0; i < CITIES.length; i++) if ("Pimpri-Chinchwad".equals(CITIES[i][0])) { extraFrom = i; break; } }
+        StringBuilder dbg = new StringBuilder("towns not drawn: ");
         int ci = -1;   // each third of the screen gets its own places
         // bigger places first: the list is roughly in order of size for the Maharashtra region
         for (Object[] c : CITIES) {
@@ -173,13 +174,15 @@ final class RegionNames {
             if (la == 0) continue;
             float x = (float) ((WallpaperMaker.worldX(lo, z) - ox) * S), y = (float) ((WallpaperMaker.worldY(la, z) - oy) * S);
             int bandOf = y < H * 0.42f ? 0 : y < H * 0.68f ? 1 : 2;
-            if (shownBand[bandOf] >= Math.max(2, Math.round(8 * IndiaMap.densF))) continue;
+            boolean dbgOn = y < H * 0.5f && x > -50 && x < W + 50;
+            if (shownBand[bandOf] >= Math.max(2, Math.round(8 * IndiaMap.densF))) { if (dbgOn) dbg.append(c[0]).append(":cap(").append(IndiaMap.densF).append(") "); continue; }
             float tw = t.measureText((String) c[0]);
             RectF r = new RectF(x - 8 * u, y - 14 * u, x + 14 * u + tw, y + 8 * u);
-            if (r.left < 8 * u || r.right > W - 8 * u || r.top < 0 || r.bottom > H) continue;
+            if (r.left < 8 * u || r.right > W - 8 * u || r.top < 0 || r.bottom > H) { if (dbgOn) dbg.append(c[0]).append(":edge "); continue; }
             boolean ok = true;
-            for (RectF o : used) if (RectF.intersects(o, r)) { ok = false; break; }
-            if (!ok) continue;
+            RectF hit = null;
+            for (RectF o : used) if (RectF.intersects(o, r)) { ok = false; hit = o; break; }
+            if (!ok) { if (dbgOn) dbg.append(c[0]).append(":hit[").append((int) (hit.left / u)).append(',').append((int) (hit.top / u)).append(',').append((int) (hit.right / u)).append(',').append((int) (hit.bottom / u)).append("] "); continue; }
             used.add(r);
             dot.setStyle(Paint.Style.FILL); dot.setColor(day ? 0xFF222222 : 0xFFFFFFFF);
             cv.drawCircle(x, y, 5.5f * u, dot);
@@ -190,6 +193,7 @@ final class RegionNames {
             cv.drawText((String) c[0], x + 12 * u, y + 6 * u, t);
             shownBand[bandOf]++;
         }
+        WpStatus.note(dbg.toString());
         try { rivers(cv, W, H, lat, lon, z, ox, oy, S, day, Math.max(W, H) / S * 156543.03 * Math.cos(Math.toRadians(lat)) / (1 << z) / 2000.0, used, u); } catch (Throwable ignored) { }
     }
 }
