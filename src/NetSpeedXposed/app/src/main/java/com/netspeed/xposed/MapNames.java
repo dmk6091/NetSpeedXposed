@@ -406,13 +406,7 @@ final class MapNames {
         }
         if (js == null) {
             String q = "[out:json][timeout:40];node[\"natural\"=\"peak\"][\"name\"]" + bb + ";out tags center 400;";
-            String enc = java.net.URLEncoder.encode(q, "UTF-8");
-            for (String ep : new String[]{"https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"}) {
-                try {
-                    String r = Geo.get(ep + "?data=" + enc, patient ? 30_000 : 11_000);
-                    if (r.contains("\"elements\"")) { js = r; break; }
-                } catch (Throwable ignored) { }
-            }
+            js = TerrainMaker.overpass(q);   // same fetch as the river names: three servers, 40 s wait, saved for a week
             if (js == null) throw new java.io.IOException("OpenStreetMap busy");
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(f)) { fo.write(js.getBytes("UTF-8")); } catch (Throwable ignored) { }
         }

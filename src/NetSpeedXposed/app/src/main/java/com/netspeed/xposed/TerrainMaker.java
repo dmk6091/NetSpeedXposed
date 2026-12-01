@@ -428,9 +428,7 @@ final class TerrainMaker {
         IndiaMap.topFrac = z >= 10 ? 0.09f : 0.22f;   // home picture: only the status bar; lock and wide pictures keep room for the clock
         try { if (WallpaperMaker.sp(c).getBoolean("names", true)) MapNames.draw(c, cv, W, H, lat, lon, z, ox, oy, S, day, halfKm); } catch (Throwable ignored) { }
         RegionNames.lastUsed = null;
-        RegionNames.dbgText = "(town loop not reached)";
-        if (showCities && halfKm > 40) try { RegionNames.draw(cv, W, H, lat, lon, z, ox, oy, S, day); } catch (Throwable ex) { RegionNames.dbgText = "town loop failed: " + ex; }
-        try { WallpaperMaker.sp(c).edit().putString("cityDbg", RegionNames.dbgText).apply(); } catch (Throwable ignored) { }
+        if (showCities && halfKm > 40) try { RegionNames.draw(cv, W, H, lat, lon, z, ox, oy, S, day); } catch (Throwable ignored) { }
         IndiaMap.traced = null; IndiaMap.tracedName = null;
         if (showRivers && halfKm <= 150) try { IndiaMap.trace(e2, gw, gh, S, mpp, (iox - ox) * S, (ioy - oy) * S, z, ox, oy, halfKm, W, H); } catch (Throwable ignored) { IndiaMap.traced = null; }
         if (showRivers || showDams || showParks || showPhys) try { IndiaMap.draw(cv, W, H, lat, lon, z, ox, oy, S, day, halfKm, showRivers, showDams, showParks, showPhys, RegionNames.lastUsed); } catch (Throwable ignored) { }

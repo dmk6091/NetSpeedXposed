@@ -14,7 +14,6 @@ final class RegionNames {
 
     /** The label boxes already taken by the last draw(), so the India layer can keep clear of them. */
     static List<RectF> lastUsed = null;
-    static volatile String dbgText = "(town loop not reached)";
 
     static final List<RectF> noteRects = new ArrayList<>();   // the "nearest ..." notes, so names keep clear of them
     private static int extraFrom = -1;
@@ -77,7 +76,7 @@ final class RegionNames {
 
     private static void rivers(Canvas cv, int W, int H, double lat, double lon, int z, double ox, double oy, float S, boolean day, double halfKm, List<RectF> used, float u) {
         double dLat = halfKm / 110.57, dLon = halfKm / (111.32 * Math.cos(Math.toRadians(lat)));
-        String q = String.format(java.util.Locale.US, "[out:json][timeout:25];way[\"waterway\"=\"river\"][\"name\"](%.4f,%.4f,%.4f,%.4f);out tags center 150;",
+        String q = String.format(java.util.Locale.US, "[out:json][timeout:25];way[\"waterway\"~\"^(river|stream)$\"][\"name\"](%.4f,%.4f,%.4f,%.4f);out tags center 400;",
                 lat - dLat, lon - dLon, lat + dLat, lon + dLon);
         String js = TerrainMaker.overpass(q);
         if (js == null) { WpStatus.note("river names skipped: OpenStreetMap servers busy"); return; }
@@ -89,7 +88,7 @@ final class RegionNames {
         Paint halo = new Paint(t); halo.setStyle(Paint.Style.STROKE); halo.setStrokeWidth(3.2f * u); halo.setStrokeJoin(Paint.Join.ROUND); halo.setColor(day ? 0xD2FFFFFF : 0xDC000000);
         t.setColor(day ? 0xFF143C96 : 0xFFBEE1FF);
         int n = 0;
-        for (int i = 0; i < els.length() && n < 6; i++) {
+        for (int i = 0; i < els.length() && n < 14; i++) {
             try {
                 org.json.JSONObject e = els.getJSONObject(i), tg = e.optJSONObject("tags"), ce = e.optJSONObject("center");
                 if (tg == null || ce == null) continue;
@@ -165,7 +164,6 @@ final class RegionNames {
         }
         int[] shownBand = new int[3];
         if (extraFrom < 0) { extraFrom = CITIES.length; for (int i = 0; i < CITIES.length; i++) if ("Pimpri-Chinchwad".equals(CITIES[i][0])) { extraFrom = i; break; } }
-        StringBuilder dbg = new StringBuilder("towns not drawn: ");
         int ci = -1;   // each third of the screen gets its own places
         // bigger places first: the list is roughly in order of size for the Maharashtra region
         for (Object[] c : CITIES) {
@@ -175,26 +173,34 @@ final class RegionNames {
             if (la == 0) continue;
             float x = (float) ((WallpaperMaker.worldX(lo, z) - ox) * S), y = (float) ((WallpaperMaker.worldY(la, z) - oy) * S);
             int bandOf = y < H * 0.42f ? 0 : y < H * 0.68f ? 1 : 2;
-            boolean dbgOn = y < H * 0.5f && x > -50 && x < W + 50;
-            if (shownBand[bandOf] >= Math.max(2, Math.round(8 * IndiaMap.densF))) { if (dbgOn) dbg.append(c[0]).append(":cap(").append(IndiaMap.densF).append(") "); continue; }
+            if (shownBand[bandOf] >= Math.max(2, Math.round(8 * IndiaMap.densF))) continue;
             float tw = t.measureText((String) c[0]);
-            RectF r = new RectF(x - 8 * u, y - 14 * u, x + 14 * u + tw, y + 8 * u);
-            if (r.left < 8 * u || r.right > W - 8 * u || r.top < 0 || r.bottom > H) { if (dbgOn) dbg.append(c[0]).append(":edge "); continue; }
-            boolean ok = true;
-            RectF hit = null;
-            for (RectF o : used) if (RectF.intersects(o, r)) { ok = false; hit = o; break; }
-            if (!ok) { if (dbgOn) dbg.append(c[0]).append(":hit[").append((int) (hit.left / u)).append(',').append((int) (hit.top / u)).append(',').append((int) (hit.right / u)).append(',').append((int) (hit.bottom / u)).append("] "); continue; }
+            // try the name to the right of its dot first, then to the left, then a little above or below
+            float[][] spots = {{12, 6, -8, -14, 14 + tw, 8}, {-12 - tw, 6, -14 - tw, -14, 8, 8}, {12, -10, -8, -30, 14 + tw, -8 + 8 - 8}, {12, 22, -8, 8, 14 + tw, 28}};
+            spots[2] = new float[]{12, -10, -8, -30, 14 + tw, -2};
+            spots[3] = new float[]{12, 22, -8, 8, 14 + tw, 30};
+            RectF r = null;
+            float tx = 0, ty = 0;
+            for (float[] sp : spots) {
+                RectF q = new RectF(x + sp[2] * u, y + sp[3] * u, x + sp[4] * u, y + sp[5] * u);
+                if (q.left < 8 * u || q.right > W - 8 * u || q.top < 0 || q.bottom > H) continue;
+                boolean free = true;
+                for (RectF o : used) if (RectF.intersects(o, q)) { free = false; break; }
+                if (!free) continue;
+                r = q; tx = x + sp[0] * u; ty = y + sp[1] * u;
+                break;
+            }
+            if (r == null) continue;
             used.add(r);
             dot.setStyle(Paint.Style.FILL); dot.setColor(day ? 0xFF222222 : 0xFFFFFFFF);
             cv.drawCircle(x, y, 5.5f * u, dot);
             dot.setStyle(Paint.Style.STROKE); dot.setStrokeWidth(1.6f * u); dot.setColor(day ? 0xFFFFFFFF : 0xFF000000);
             cv.drawCircle(x, y, 5.5f * u, dot);
             t.setColor(day ? 0xFF222222 : 0xFFFFFFFF);
-            cv.drawText((String) c[0], x + 12 * u, y + 6 * u, halo);
-            cv.drawText((String) c[0], x + 12 * u, y + 6 * u, t);
+            cv.drawText((String) c[0], tx, ty, halo);
+            cv.drawText((String) c[0], tx, ty, t);
             shownBand[bandOf]++;
         }
-        WpStatus.note(dbg.toString()); dbgText = dbg.toString();
         try { rivers(cv, W, H, lat, lon, z, ox, oy, S, day, Math.max(W, H) / S * 156543.03 * Math.cos(Math.toRadians(lat)) / (1 << z) / 2000.0, used, u); } catch (Throwable ignored) { }
     }
 }
