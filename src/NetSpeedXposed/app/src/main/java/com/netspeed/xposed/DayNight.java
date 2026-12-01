@@ -47,20 +47,64 @@ public class DayNight extends JobService {
     }
 
 
-    /** Sets a wallpaper with an exact crop box, then (with root) reads back what the system stored for the home screen and retries once if the crop is wrong. */
+    /**
+     * Sets a wallpaper with an exact crop box and makes sure Android really stored a good picture.
+     * The picture is written to our own file first and handed over as a stream, so Android keeps exactly those bytes.
+     * With root the stored copy is read back and compared with what we drew; a damaged copy (Android then shows the stock wallpaper) is set again, up to 3 times.
+     */
     static void setHome(Context c, WallpaperManager wm, Bitmap b, int flags) throws Exception {
         android.graphics.Rect full = new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight());
-        wm.setBitmap(b, full, true, flags);
-        if ((flags & WallpaperManager.FLAG_SYSTEM) == 0) return;
+        boolean home = (flags & WallpaperManager.FLAG_SYSTEM) != 0;
         int w = b.getWidth(), h = b.getHeight();
-        String r = cropNow(w, h);
-        if (r.startsWith("wrong")) {
-            try { Thread.sleep(800); } catch (InterruptedException ignored) { }
-            wm.setBitmap(b, full, true, flags);
-            r = cropNow(w, h);
-            r = r.startsWith("ok") ? "ok after a second try" : r;
+        String crop = "ok", pic = "not checked";
+        int tries = 0;
+        for (; tries < 3; tries++) {
+            File f = new File(c.getCacheDir(), "wp_set.png");
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(f)) {
+                b.compress(Bitmap.CompressFormat.PNG, 100, fo);
+                fo.getFD().sync();
+            }
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { wm.setStream(in, full, true, flags); }
+            try { Thread.sleep(600); } catch (InterruptedException ignored) { }
+            pic = storedPicture(c, b, flags);
+            crop = home ? cropNow(w, h) : "ok";
+            if (!pic.startsWith("damaged") && !crop.startsWith("wrong")) break;
+            try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
         }
-        try { WallpaperMaker.sp(c).edit().putString("cropMsg", r).putLong("cropAt", System.currentTimeMillis()).apply(); } catch (Throwable ignored) { }
+        if (!home) return;
+        boolean bad = pic.startsWith("damaged") || crop.startsWith("wrong");
+        String msg = (bad ? "NOT OK after 3 tries: " : tries > 0 ? "ok after " + (tries + 1) + " tries: " : "") + "crop " + crop + ", picture " + pic;
+        try { WallpaperMaker.sp(c).edit().putString("cropMsg", bad ? msg : (tries > 0 ? msg : "ok (" + "crop " + crop + ", picture " + pic + ")")).putLong("cropAt", System.currentTimeMillis()).apply(); } catch (Throwable ignored) { }
+    }
+
+    /** Reads the picture Android stored (root) and compares sample points with what we drew. "ok", "damaged: ..." or "not checked". */
+    static String storedPicture(Context c, Bitmap src, int flags) {
+        try {
+            String name = (flags & WallpaperManager.FLAG_SYSTEM) != 0 ? "wallpaper" : "wallpaper_lock";
+            File out = new File(c.getCacheDir(), "wp_stored.png");
+            out.delete();
+            Process pr = Runtime.getRuntime().exec(new String[]{"su", "-c", "cp /data/system/users/0/" + name + " " + out.getPath() + " && chmod 644 " + out.getPath()});
+            if (!pr.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) { pr.destroy(); return "not checked"; }
+            if (!out.exists() || out.length() == 0) return "not checked";
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = 8;
+            Bitmap st = BitmapFactory.decodeFile(out.getPath(), o);
+            out.delete();
+            if (st == null) return "damaged: cannot be read";
+            int n = 0, bad = 0, gx = 8, gy = 12;
+            for (int iy = 0; iy < gy; iy++) {
+                for (int ix = 0; ix < gx; ix++) {
+                    int x = (int) ((ix + 0.5) / gx * st.getWidth()), y = (int) ((iy + 0.5) / gy * st.getHeight());
+                    int sx = (int) ((ix + 0.5) / gx * src.getWidth()), sy = (int) ((iy + 0.5) / gy * src.getHeight());
+                    int p = st.getPixel(x, y), q = src.getPixel(sx, sy);
+                    int d = Math.abs(((p >> 16) & 255) - ((q >> 16) & 255)) + Math.abs(((p >> 8) & 255) - ((q >> 8) & 255)) + Math.abs((p & 255) - (q & 255));
+                    n++;
+                    if (d > 90) bad++;   // sampled at 1/8 size, so allow for edges
+                }
+            }
+            st.recycle();
+            return bad * 6 > n ? "damaged: " + bad + " of " + n + " points differ" : "ok";
+        } catch (Throwable t) { return "not checked"; }
     }
 
     /** "ok", "wrong: ..." or "not checked" for the home screen's stored crop box (needs root; never blocks long). */
@@ -142,7 +186,7 @@ public class DayNight extends JobService {
                     }
                     if (!l) {
                         Bitmap lock = TerrainMaker.draw(c, p[0], p[1], day, 9, false, null);
-                        wm.setBitmap(lock, new android.graphics.Rect(0, 0, lock.getWidth(), lock.getHeight()), true, WallpaperManager.FLAG_LOCK);
+                        setHome(c, wm, lock, WallpaperManager.FLAG_LOCK);
                         lock.recycle();
                     }
                     msg = mode + " wallpapers set (no " + (!h ? "home" : "lock") + " " + mode + " picture file: live terrain used)";
@@ -154,7 +198,7 @@ public class DayNight extends JobService {
                 home.recycle();
                 if (!sky) {
                     Bitmap lock = TerrainMaker.draw(c, p[0], p[1], day, 9, false, null);
-                    wm.setBitmap(lock, new android.graphics.Rect(0, 0, lock.getWidth(), lock.getHeight()), true, WallpaperManager.FLAG_LOCK);
+                    setHome(c, wm, lock, WallpaperManager.FLAG_LOCK);
                     lock.recycle();
                 }
                 msg = mode + " live terrain wallpapers set";

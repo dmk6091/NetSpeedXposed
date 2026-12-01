@@ -62,7 +62,7 @@ final class SkyScene {
             Object[] res = draw(w, h, lat, lon, System.currentTimeMillis(), AZ0);
             Bitmap b = (Bitmap) res[0];
             sp.edit().putLong("skyAt", System.currentTimeMillis()).apply();
-            WallpaperManager.getInstance(c).setBitmap(b, new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight()), true, WallpaperManager.FLAG_LOCK);
+            DayNight.setHome(c, WallpaperManager.getInstance(c), b, WallpaperManager.FLAG_LOCK);
             b.recycle();
             return "live sky set on the lock screen";
         } catch (Throwable t) { return "sky failed: " + t; }

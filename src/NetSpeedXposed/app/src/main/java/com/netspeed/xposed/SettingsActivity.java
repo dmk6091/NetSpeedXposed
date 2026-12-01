@@ -3088,7 +3088,7 @@ public class SettingsActivity extends Activity {
                 add.accept(lf == 0 ? Y : System.currentTimeMillis() - lf < 10 * 60_000L ? G : Y, new String[]{"TR check running", lf == 0 ? "no fix counted yet" : "last fix " + ago(lf)});
             }
             String cropTxt = WallpaperMaker.sp(this).getString("cropMsg", "");
-            if (!cropTxt.isEmpty()) add.accept(cropTxt.startsWith("ok") ? G : cropTxt.startsWith("wrong") ? R : D, new String[]{"Home wallpaper crop", cropTxt + " (checked " + ago(WallpaperMaker.sp(this).getLong("cropAt", 0)) + ")"});
+            if (!cropTxt.isEmpty()) add.accept(cropTxt.startsWith("ok") ? G : (cropTxt.contains("wrong") || cropTxt.contains("damaged")) ? R : D, new String[]{"Home wallpaper crop", cropTxt + " (checked " + ago(WallpaperMaker.sp(this).getLong("cropAt", 0)) + ")"});
             String nq = android.provider.Settings.Global.getString(getContentResolver(), "netspeed_nrq");
             if (nq != null && nq.split("\\|").length >= 6) {
                 String[] a = nq.split("\\|");
