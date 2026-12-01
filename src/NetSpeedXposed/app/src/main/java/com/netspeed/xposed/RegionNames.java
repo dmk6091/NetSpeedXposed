@@ -14,6 +14,7 @@ final class RegionNames {
 
     /** The label boxes already taken by the last draw(), so the India layer can keep clear of them. */
     static List<RectF> lastUsed = null;
+    static volatile String dbgText = "(town loop not reached)";
 
     static final List<RectF> noteRects = new ArrayList<>();   // the "nearest ..." notes, so names keep clear of them
     private static int extraFrom = -1;
@@ -193,7 +194,7 @@ final class RegionNames {
             cv.drawText((String) c[0], x + 12 * u, y + 6 * u, t);
             shownBand[bandOf]++;
         }
-        WpStatus.note(dbg.toString()); android.util.Log.w("FA-dbg", dbg.toString());
+        WpStatus.note(dbg.toString()); dbgText = dbg.toString();
         try { rivers(cv, W, H, lat, lon, z, ox, oy, S, day, Math.max(W, H) / S * 156543.03 * Math.cos(Math.toRadians(lat)) / (1 << z) / 2000.0, used, u); } catch (Throwable ignored) { }
     }
 }
