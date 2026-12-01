@@ -26,6 +26,9 @@ final class IndiaMap {
     static volatile int legendRows = 4;
     /** Share of the screen height kept free at the top for the clock: 0.22 normally, less on the home picture. */
     static volatile float topFrac = 0.22f;
+    /** Whether the colour key is drawn (its room is only kept free then), and how the list panel was last laid out. */
+    static volatile boolean legendOn = true, panelPark = false;
+    static volatile int panelDamRows = 4;
 
     static float legendBottom(int W, int H) {
         float u = W / 1080f;
@@ -46,8 +49,14 @@ final class IndiaMap {
     /** Keeps other labels off the colour key and, when it is on, the list panel under it. */
     static void reserve(List<RectF> used, int W, int H) {
         float u = W / 1080f, lb = legendBottom(W, H);
-        used.add(new RectF(W * 0.02f, H * 0.165f, W * 0.66f, lb));
-        if (panelOn) used.add(new RectF(W * 0.03f, lb + 6 * u, W * 0.97f, lb + (PANEL_H + 14) * u));
+        if (legendOn) used.add(new RectF(W * 0.02f, H * 0.165f, W * 0.66f, lb));
+        if (panelOn) {
+            // only the lines of the panel, not the empty gaps between them, so names can sit in the gaps
+            float x0 = W * 0.04f, y0 = lb + 10 * u, yy = y0 + 40 * u + 4 * 40 * u + 22 * u;
+            used.add(new RectF(x0 - 8 * u, y0 + 4 * u, W * 0.96f, y0 + 40 * u + Math.max(1, Math.min(panelDamRows, 4)) * 40 * u));   // heading and dams
+            used.add(new RectF(x0 - 8 * u, yy - 22 * u, W * (panelPark ? 0.96f : 0.70f), yy + (panelPark ? 38 : 8) * u));            // park and river tags
+            used.add(new RectF(x0 - 8 * u, y0 + (PANEL_H - 22) * u - 22 * u, W * 0.72f, y0 + (PANEL_H - 22) * u + 8 * u));            // "Nearest:" line
+        }
     }
 
     /** A dam from the built-in list within 2.5 km of this spot. */
@@ -346,6 +355,7 @@ final class IndiaMap {
         Paint id = text(18 * u, true, false, day ? 0xFF1E46A0 : 0xFF78AAFF);
         float colW = (x1 - x0) / 2f;
         int per = Math.max(1, (Math.min(pd.size(), 8) + 1) / 2);
+        panelDamRows = per; panelPark = !pp.isEmpty();
         for (int i = 0; i < pd.size() && i < 8; i++) {
             float x = x0 + (i / per) * colW, y = y0 + 40 * u + (i % per) * 40 * u;
             String[] e = pd.get(i);
@@ -475,6 +485,7 @@ final class IndiaMap {
             List<Map.Entry<String, Object[]>> es = new ArrayList<>(best.entrySet());
             java.util.Collections.sort(es, (a, b) -> Integer.compare((Integer) b.getValue()[0], (Integer) a.getValue()[0]));
             int n = 0;
+            java.util.HashSet<String> tagged = new java.util.HashSet<>();
             for (Map.Entry<String, Object[]> e : es) {
                 if (n >= 8) break;
                 String id = "R" + (n + 1);
@@ -493,6 +504,29 @@ final class IndiaMap {
                     pr.add(new String[]{id, e.getKey()});
                     n++;
                     placed = true;
+                    tagged.add(e.getKey());
+                    break;
+                }
+            }
+            // more rivers: plain italic names (no tag) wherever there is free room, so the empty parts of the map get names too
+            int extra = 0;
+            Paint rp = text(17 * u, false, true, day ? 0xFF143C96 : 0xFFBEE1FF);
+            for (Map.Entry<String, Object[]> e : es) {
+                if (extra >= 8) break;
+                if (tagged.contains(e.getKey()) || e.getKey().length() > 18) continue;
+                float[] xs = (float[]) e.getValue()[1], ys = (float[]) e.getValue()[2];
+                List<Integer> vis = new ArrayList<>();
+                for (int k = 0; k < xs.length; k++) if (xs[k] > 30 * u && xs[k] < W - 30 * u && ys[k] > H * 0.08f && ys[k] < H * 0.95f) vis.add(k);
+                if (vis.isEmpty()) continue;
+                float tw = rp.measureText(e.getKey());
+                float[] fr2 = {0.5f, 0.35f, 0.65f, 0.2f, 0.8f, 0.1f, 0.9f};
+                for (float f : fr2) {
+                    int k = vis.get(Math.min(vis.size() - 1, (int) (vis.size() * f)));
+                    RectF r = new RectF(xs[k] - tw / 2 - 4 * u, ys[k] - 20 * u, xs[k] + tw / 2 + 4 * u, ys[k] + 6 * u);
+                    if (r.left < 8 * u || r.right > W - 8 * u || r.top < H * 0.09f || !free(used, r)) continue;
+                    used.add(r);
+                    dt(cv, e.getKey(), xs[k] - tw / 2, ys[k], rp, day, u);
+                    extra++;
                     break;
                 }
             }
