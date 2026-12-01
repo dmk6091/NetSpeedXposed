@@ -51,7 +51,7 @@ public class DayNight extends JobService {
         if (!f.exists()) return false;
         Bitmap b = BitmapFactory.decodeFile(f.getPath());
         if (b == null) return false;
-        wm.setBitmap(b, null, true, flag);
+        wm.setBitmap(b, new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight()), true, flag);
         b.recycle();
         return true;
     }
@@ -97,12 +97,12 @@ public class DayNight extends JobService {
                     boolean day = mode.equals("day");
                     if (!h) {
                         Bitmap home = TerrainMaker.draw(c, p[0], p[1], day, 10, WallpaperMaker.sp(c).getBoolean("card", false), null);
-                        wm.setBitmap(home, null, true, WallpaperManager.FLAG_SYSTEM);
+                        wm.setBitmap(home, new android.graphics.Rect(0, 0, home.getWidth(), home.getHeight()), true, WallpaperManager.FLAG_SYSTEM);
                         home.recycle();
                     }
                     if (!l) {
                         Bitmap lock = TerrainMaker.draw(c, p[0], p[1], day, 9, false, null);
-                        wm.setBitmap(lock, null, true, WallpaperManager.FLAG_LOCK);
+                        wm.setBitmap(lock, new android.graphics.Rect(0, 0, lock.getWidth(), lock.getHeight()), true, WallpaperManager.FLAG_LOCK);
                         lock.recycle();
                     }
                     msg = mode + " wallpapers set (no " + (!h ? "home" : "lock") + " " + mode + " picture file: live terrain used)";
@@ -110,11 +110,11 @@ public class DayNight extends JobService {
             } else {
                 boolean day = mode.equals("day");
                 Bitmap home = TerrainMaker.draw(c, p[0], p[1], day, 10, WallpaperMaker.sp(c).getBoolean("card", false), null);
-                wm.setBitmap(home, null, true, WallpaperManager.FLAG_SYSTEM);
+                wm.setBitmap(home, new android.graphics.Rect(0, 0, home.getWidth(), home.getHeight()), true, WallpaperManager.FLAG_SYSTEM);
                 home.recycle();
                 if (!sky) {
                     Bitmap lock = TerrainMaker.draw(c, p[0], p[1], day, 9, false, null);
-                    wm.setBitmap(lock, null, true, WallpaperManager.FLAG_LOCK);
+                    wm.setBitmap(lock, new android.graphics.Rect(0, 0, lock.getWidth(), lock.getHeight()), true, WallpaperManager.FLAG_LOCK);
                     lock.recycle();
                 }
                 msg = mode + " live terrain wallpapers set";
@@ -158,7 +158,7 @@ public class DayNight extends JobService {
                     }
                     if (apply) {
                         WallpaperManager wm = WallpaperManager.getInstance(ctx);
-                        wm.setBitmap(b, null, true, WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK);
+                        wm.setBitmap(b, new android.graphics.Rect(0, 0, b.getWidth(), b.getHeight()), true, WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK);
                     }
                     android.util.Log.e("FieldAtlasWp", "live preview ok " + (System.currentTimeMillis() - t0) + " ms forest=" + info.forestKm + " wet=" + info.wetKm + " (" + info.wetCount + ") relief=" + info.reliefMin + ".." + info.reliefMax);
                     b.recycle();
