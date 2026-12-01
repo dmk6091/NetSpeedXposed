@@ -25,6 +25,29 @@ public class LocationWatch extends JobService {
         } catch (Throwable t) { android.util.Log.w("FieldAtlasLoc", "schedule failed: " + t); }
     }
 
+    /** True when the page should refresh itself on opening: never refreshed, over 2 hours old, or more than 2 km from where it was fetched. */
+    static boolean stale(Context c) {
+        try {
+            SharedPreferences sp = c.getSharedPreferences(DamJob.PREFS, Context.MODE_PRIVATE);
+            long at = sp.getLong("lwAt", 0);
+            if (at == 0 || System.currentTimeMillis() - at > 2 * 3600_000L) return true;
+            Object[] w = DamJob.where(c);
+            if ((Long) w[2] < 0) return false;
+            float[] d = new float[1];
+            android.location.Location.distanceBetween(sp.getFloat("lwLat", 0), sp.getFloat("lwLon", 0), (Double) w[0], (Double) w[1], d);
+            return d[0] > 2000f;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Same place line as the lock screen and wallpaper (village, taluka, district), so the pages never disagree. */
+    static String place(Context c, double lat, double lon) {
+        try {
+            String w = PlaceInfo.lookup(c, WallpaperMaker.sp(c), lat, lon).where();
+            if (!w.isEmpty()) return w;
+        } catch (Throwable ignored) { }
+        return place(lat, lon);
+    }
+
     static String place(double lat, double lon) {
         try {
             org.json.JSONObject a = new org.json.JSONObject(Geo.get(String.format(Locale.US,
@@ -53,7 +76,7 @@ public class LocationWatch extends JobService {
             if (!moved && !force) return "same place";
             String r = DamJob.check(c, false);          // nearest dam and its level for here
             if (r.startsWith("Failed")) return r;       // try again next time; keep the old spot
-            sp.edit().putFloat("lwLat", (float) lat).putFloat("lwLon", (float) lon).putString("lwPlace", place(lat, lon))
+            sp.edit().putFloat("lwLat", (float) lat).putFloat("lwLon", (float) lon).putString("lwPlace", place(c, lat, lon))
                     .putLong("lwAt", System.currentTimeMillis()).apply();
             try { if (WallpaperMaker.sp(c).getBoolean("daynight", false)) DayNight.apply(c, false); } catch (Throwable ignored) { }
             return "Refreshed for " + sp.getString("lwPlace", "here") + ": " + r;

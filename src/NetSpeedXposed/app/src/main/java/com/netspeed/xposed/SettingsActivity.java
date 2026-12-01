@@ -1496,6 +1496,8 @@ public class SettingsActivity extends Activity {
         c.addView(r);
     }
 
+    private long infoAutoAt;
+
     private void fillInfo() {
         infoPage.removeAllViews();
         TextView back = text("‹  Field Atlas", 14, accent);
@@ -1514,7 +1516,7 @@ public class SettingsActivity extends Activity {
             long at = lw.getLong("lwAt", 0);
             final TextView pl = text(at == 0 ? "Dam, river and place data refresh when you move more than 15 km. Tap to refresh for here now."
                     : "Showing: " + lw.getString("lwPlace", "your place") + " \u00b7 refreshed " + Math.max(0, (System.currentTimeMillis() - at) / 60000L)
-                    + " min ago \u00b7 refreshes itself when you move 15 km. Tap to refresh now.", 12, sub);
+                    + " min ago \u00b7 refreshes itself when you move 15 km, or when you open this page 2 hours later or 2 km away. Tap to refresh now.", 12, sub);
             pl.setPadding(dp(4), 0, 0, dp(10));
             pl.setOnClickListener(v -> {
                 pl.setText("Refreshing for your place\u2026");
@@ -1524,6 +1526,14 @@ public class SettingsActivity extends Activity {
                 }).start();
             });
             infoPage.addView(pl);
+            if (System.currentTimeMillis() - infoAutoAt > 60_000L && LocationWatch.stale(this)) {   // old or far from here: refresh by itself when the page opens
+                infoAutoAt = System.currentTimeMillis();
+                pl.setText("Refreshing for your place\u2026");
+                new Thread(() -> {
+                    LocationWatch.run(getApplicationContext(), true);
+                    runOnUiThread(() -> { if (curPage == 8) fillInfo(); });
+                }).start();
+            }
         }
         java.util.List<String[]> A = new java.util.ArrayList<>(), E = new java.util.ArrayList<>(), D = new java.util.ArrayList<>(), LY = new java.util.ArrayList<>();
         double lat = Double.NaN, lon = Double.NaN;
