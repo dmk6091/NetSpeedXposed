@@ -193,7 +193,7 @@ final class RegionNames {
             cv.drawText((String) c[0], x + 12 * u, y + 6 * u, t);
             shownBand[bandOf]++;
         }
-        WpStatus.note(dbg.toString());
+        WpStatus.note(dbg.toString()); android.util.Log.w("FA-dbg", dbg.toString());
         try { rivers(cv, W, H, lat, lon, z, ox, oy, S, day, Math.max(W, H) / S * 156543.03 * Math.cos(Math.toRadians(lat)) / (1 << z) / 2000.0, used, u); } catch (Throwable ignored) { }
     }
 }
