@@ -188,7 +188,7 @@ public class PanoActivity extends Activity {
                 rows.add(new Object[]{new RectF(16 * s, y, W - 16 * s, y + rh), q});
                 y += rh;
             }
-            txt(cv, "Ridge heights are stretched 4x so they can be seen", W / 2f, H - 24 * s, 20 * s, false, Color.rgb(120, 128, 154), Paint.Align.CENTER);
+            txt(cv, "Ridge heights are stretched " + (int) PanoDraw.VEX + "x so they can be seen", W / 2f, H - 24 * s, 20 * s, false, Color.rgb(120, 128, 154), Paint.Align.CENTER);
         }
 
         @Override

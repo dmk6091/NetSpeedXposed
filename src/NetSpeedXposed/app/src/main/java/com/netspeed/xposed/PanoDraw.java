@@ -21,10 +21,10 @@ import java.util.Random;
 /**
  * The 360 degree view: sky, sun, moon, stars, planets, Milky Way, the real ridges all round in three hazy layers, named
  * peaks at their true direction, and a compass tape. One drawing used by the live wallpaper and by the viewer page.
- * Terrain heights are stretched 4x so that a ridge 1 degree above the horizon can be seen; the sky is not.
+ * Terrain heights are stretched 6x so that a ridge 1 degree above the horizon can be seen; the sky is not.
  */
 final class PanoDraw {
-    static final float VEX = 4f;
+    static final float VEX = 6f;
     private static final double LAT_FALLBACK = 18.65;
 
     final PanoData d;
@@ -407,6 +407,7 @@ final class PanoDraw {
             }
             if (r == null) continue;
             placed.add(new RectF(r.left - 4 * s, r.top, r.right + 4 * s, r.bottom + 4 * s));
+            placed.add(new RectF(x - 4 * s, r.bottom, x + 4 * s, y));          // keep other names off this leader line
             shown++;
             int line = lt > 0.55f ? Color.rgb(30, 40, 62) : Color.rgb(210, 214, 235);
             p.setColor(sel ? Color.rgb(255, 190, 110) : line);
