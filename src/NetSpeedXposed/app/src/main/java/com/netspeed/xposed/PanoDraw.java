@@ -593,17 +593,20 @@ final class PanoDraw {
         }
         all.sort((a, b) -> Double.compare((Double) a[2], (Double) b[2]));
         List<Object[]> vis = new ArrayList<>();                  // {name, az, km, kind, x, y}
-        for (Object[] o : all) {
+        for (int cap = 1; cap <= 2 && vis.size() < 4; cap++) for (Object[] o : all) {   // first one of each kind (wetland, river, dam, town ...), then a second
+            if (vis.size() >= 4) break;
+            boolean have = false;
+            for (Object[] v2 : vis) if (v2[0].equals(o[0])) have = true;
+            if (have) continue;
             float[] q = gpAz((Double) o[1], (Double) o[2]);
             if (q[2] < -1 || q[0] < 60 * s || q[0] > W - 60 * s || q[1] < yh + 10 * s || q[1] > H * 0.80f) continue;
             int same = 0;
             for (Object[] v2 : vis) if (v2[3].equals(o[3])) same++;
-            if (same >= 2) continue;                       // a mix of kinds, not four of the same
+            if (same >= cap) continue;
             boolean near = false;
             for (Object[] v2 : vis) if (Math.abs((Float) v2[4] - q[0]) < 90 * s) near = true;
             if (near) continue;
             vis.add(new Object[]{o[0], o[1], o[2], o[3], q[0], q[1]});
-            if (vis.size() >= 4) break;
         }
         if (vis.isEmpty()) return;
         vis.sort((a, b) -> Float.compare((Float) a[4], (Float) b[4]));
