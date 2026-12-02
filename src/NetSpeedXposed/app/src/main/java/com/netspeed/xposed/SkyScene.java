@@ -38,6 +38,10 @@ final class SkyScene {
     /** More weather for the chips: feels|wind|windDir|gust|rain|uv by hour|tide next|tide place|uv, written by the status bar. */
     static volatile String wxMore = "";
     static volatile PlaceInfo.Info placeNow = null;
+    /** Bedrock text from Macrostrat for the lock screen card ("Flood basalt · 23–145 Ma · unit"), "" if none. */
+    static volatile String rockNow = "";
+    /** Rough height of the viewer above sea level, for how tall far peaks look. */
+    static volatile float obsEle = 560f;
     static volatile java.util.List<double[]> stationsNow = new java.util.ArrayList<>();
     static volatile int skinType = 5;
     private static double curSunAlt = -90, curSunAz = 180;
@@ -58,6 +62,7 @@ final class SkyScene {
             try { String v = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_wx_more"); wxMore = v == null ? "" : v; } catch (Throwable ignored) { wxMore = ""; }
             try { placeNow = PlaceInfo.lookup(c, sp, lat, lon); } catch (Throwable t) { placeNow = null; }
             try { stationsNow = Sat.stationsNow(c, lat, lon, System.currentTimeMillis()); } catch (Throwable t) { stationsNow = new java.util.ArrayList<>(); }
+            try { rockNow = rockCached(c, sp, lat, lon); } catch (Throwable t) { rockNow = ""; }
             try { skinType = Math.max(1, Math.min(6, SettingsProvider.prefs(c).getInt("uv_skin", 5))); } catch (Throwable ignored) { }
             Object[] res = draw(w, h, lat, lon, System.currentTimeMillis(), AZ0);
             Bitmap b = (Bitmap) res[0];
@@ -96,6 +101,21 @@ final class SkyScene {
         // ---- sky colour from the Sun's height
         int[] wx = parseWx();
         float[] sc = skyColours(sun.alt);
+        // the sky follows the weather: cloud cover greys and flattens it, rain darkens it, poor air browns the horizon
+        float cfS = cloudFrac(wx);
+        float rainS = 0f;
+        try { String[] mo0 = wxMore.split("\\|", -1); float rv = f(mo0, 4); if (!Float.isNaN(rv)) rainS = Math.max(0f, Math.min(1f, (rv - 30f) / 60f)); } catch (Throwable ignored) { }
+        float lit = (float) Math.max(0, Math.min(1, (sun.alt + 8) / 14.0));        // only matters while there is light in the sky
+        float grey = Math.min(0.62f, Math.max(0f, cfS - 0.25f) * 0.9f + rainS * 0.25f) * lit;
+        for (int i = 0; i < 3; i++) {
+            int c0 = (int) sc[i];
+            int gv = (int) (Color.red(c0) * 0.3f + Color.green(c0) * 0.59f + Color.blue(c0) * 0.11f);
+            int gc = Color.rgb(gv, gv, Math.min(255, gv + 6));
+            int m = blend(c0, gc, grey);
+            if (rainS > 0) m = blend(m, Color.rgb(Color.red(m) / 2, Color.green(m) / 2, Color.blue(m) / 2), rainS * 0.5f * lit);
+            if (wx[1] > 100 && i == 2) m = blend(m, 0xFFB4966E, Math.min(0.4f, (wx[1] - 100) / 250f) * lit);
+            sc[i] = m;
+        }
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new LinearGradient(0, 0, 0, HORIZON, new int[]{(int) sc[0], (int) sc[1], (int) sc[2]}, new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
         cv.drawRect(0, 0, VW, VH, p);
@@ -289,18 +309,148 @@ final class SkyScene {
     private static void drawLand(Canvas cv, double sunAlt, double lat, double lon, long ms, Astro.Pos sun, Astro.Moon moon, double lst, int[] wx) {
         float day = (float) Math.max(0, Math.min(1, (sunAlt + 8) / 14.0));
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        // far ridge, hazy
-        Path far = new Path();
-        far.moveTo(0, VH);
-        for (int x = 0; x <= VW; x += 20) far.lineTo(x, HORIZON - 38 - (float) (22 * Math.sin(x / 150.0) + 12 * Math.sin(x / 47.0)));
-        far.lineTo(VW, VH); far.close();
-        p.setColor(blend(0xFF0B1022, 0xFF6F7C9E, day));
-        cv.drawPath(far, p);
+        drawRidges(cv, day, lat, lon, sunAlt, ms, sun);
         // ground
         p.setColor(blend(0xFF030407, 0xFF1A2236, day));
         cv.drawRect(0, HORIZON + 8, VW, VH, p);
         drawPeak(cv, day, lat, lon);
         drawInfo(cv, day, lat, lon, ms, sun, moon, lst, wx);
+    }
+
+    /** Layered ridges from the real peaks around: each peak stands at its true direction, taller when closer or higher. Far layers pale and hazy. */
+    private static void drawRidges(Canvas cv, float day, double lat, double lon, double sunAlt, long ms, Astro.Pos sun) {
+        final float EXAG = 3.4f;                       // heights are stretched so a 2-degree peak can be seen
+        float[][] bump = new float[3][];               // [layer][x/8]
+        int n = (int) (VW / 8) + 2;
+        for (int l = 0; l < 3; l++) bump[l] = new float[n];
+        java.util.ArrayList<Object[]> cand = new java.util.ArrayList<>();   // {name, ele, km, az, x, altPx, layer}
+        for (Object[] pk : RegionNames.PEAKS) {
+            double la = (Double) pk[1], lo = (Double) pk[2];
+            double nk = (la - lat) * 110.57, ek = (lo - lon) * 111.32 * Math.cos(Math.toRadians(lat));
+            double d = Math.hypot(nk, ek);
+            if (d < 1.5 || d > 75) continue;
+            double az = (Math.toDegrees(Math.atan2(ek, nk)) + 360) % 360;
+            double dAz = angDiff(az, AZ0);
+            if (Math.abs(dAz) > 92) continue;
+            double altDeg = Math.toDegrees(Math.atan2(((Integer) pk[3]) - obsEle, d * 1000));
+            if (altDeg < 0.25) continue;
+            float hpx = (float) Math.min(240, altDeg * ky() * EXAG);
+            float x = (float) (VW / 2 + dAz * (VW / SPAN));
+            int layer = d < 18 ? 2 : d < 40 ? 1 : 0;
+            float sig = (float) (55 + hpx * 0.45 + d * 1.2);
+            for (int i = 0; i < n; i++) {
+                float v = hpx * (float) Math.exp(-Math.pow((i * 8f - x) / sig, 2));
+                if (v > bump[layer][i]) bump[layer][i] = v;
+            }
+            cand.add(new Object[]{pk[0], pk[3], d, az, x, hpx, layer});
+        }
+        float[] base = {58f, 34f, 14f}, wob = {10f, 15f, 20f};
+        int[][] cols = {{0xFF111A34, 0xFF8793B8}, {0xFF0D1428, 0xFF5A678F}, {0xFF080C1A, 0xFF3D4A6E}};
+        float warm = (float) Math.max(0, 1 - Math.abs(sunAlt - 1) / 9.0) * 0.35f;
+        float[] topY = new float[3];
+        float[][] ys = new float[3][n];
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        for (int l = 0; l < 3; l++) {
+            Path path = new Path();
+            path.moveTo(0, VH);
+            float minY = VH;
+            for (int i = 0; i < n; i++) {
+                float x = i * 8f;
+                float y = HORIZON + 10 - base[l] - wob[l] * (0.5f + 0.5f * (float) Math.sin(x / 130.0 + l * 2.1) + 0.35f * (float) Math.sin(x / 41.0 + l)) - bump[l][i];
+                ys[l][i] = y;
+                path.lineTo(x, y);
+                if (y < minY) minY = y;
+            }
+            path.lineTo(VW, VH); path.close();
+            int c = blend(cols[l][0], cols[l][1], day);
+            if (l < 2) c = blend(c, 0xFFE89A62, warm * (l == 0 ? 1f : 0.6f));
+            p.setColor(c);
+            cv.drawPath(path, p);
+            // mist along the top of this layer
+            cv.save(); cv.clipPath(path);
+            Paint mp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            int mist = blend(0xFF8C98BC, 0xFFFFD2A0, warm * 2f);
+            mp.setShader(new LinearGradient(0, minY, 0, minY + 150, withAlpha(mist, (int) ((l == 2 ? 28 : 55) * (0.4f + 0.6f * day))), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            cv.drawRect(0, minY, VW, minY + 150, mp);
+            cv.restore();
+            topY[l] = minY;
+        }
+        // labels for the biggest-looking peaks in view, kept apart and clear of the nearest-peak sketch
+        java.util.Collections.sort(cand, (u1, u2) -> Float.compare((Float) u2[5], (Float) u1[5]));
+        Object[] near = peakNow != null ? peakNow : nearestPeak(lat, lon);
+        RectF avoid = peakLabelBox(lat, lon);
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG), sd = new Paint(Paint.ANTI_ALIAS_FLAG), fl = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fl.setColor(0xFFFFBE5A); fl.setStrokeWidth(3);
+        java.util.ArrayList<Float> taken = new java.util.ArrayList<>();
+        int shown = 0;
+        for (Object[] c : cand) {
+            if (shown >= 3) break;
+            String nm = (String) c[0];
+            if (nm.equalsIgnoreCase(String.valueOf(near[0]))) continue;
+            float x = (Float) c[4];
+            if (x < 120 || x > VW - 120) continue;
+            boolean clash = false;
+            for (float t : taken) if (Math.abs(t - x) < 300) clash = true;
+            if (clash) continue;
+            int li = (Integer) c[6];
+            int idx = Math.max(0, Math.min(n - 1, Math.round(x / 8f)));
+            float sy = ys[li][idx];
+            boolean left = x > VW / 2f;
+            String l1 = nm + " " + c[1] + " m";
+            double km = (Double) c[2];
+            String l2 = String.format(java.util.Locale.US, "%.0f km %s", km, RegionNames.dir8(Math.cos(Math.toRadians((Double) c[3])), Math.sin(Math.toRadians((Double) c[3]))));
+            tp.setTextAlign(left ? Paint.Align.RIGHT : Paint.Align.LEFT); sd.setTextAlign(tp.getTextAlign());
+            float tx = left ? x - 24 : x + 24, ty = sy - 24;
+            RectF box = new RectF(left ? tx - 330 : tx, ty - 34, left ? tx : tx + 330, ty + 40);
+            if (RectF.intersects(box, avoid)) continue;
+            cv.drawLine(x, sy, x, sy - 44, fl);
+            Path flag = new Path(); flag.moveTo(x, sy - 44); flag.lineTo(x + (left ? -24 : 24), sy - 36); flag.lineTo(x, sy - 28); flag.close();
+            cv.drawPath(flag, fl);
+            String[] ls = {l1, l2}; float[] sz = {28, 22};
+            for (int i = 0; i < 2; i++) {
+                tp.setTextSize(sz[i]); tp.setTypeface(Typeface.create("sans-serif", i == 0 ? Typeface.BOLD : Typeface.NORMAL));
+                sd.set(tp); sd.setColor(0xAA000000); sd.setStyle(Paint.Style.STROKE); sd.setStrokeWidth(5);
+                tp.setColor(i == 0 ? 0xFFFFFFFF : 0xFFD8E2F8);
+                cv.drawText(ls[i], tx, ty + i * 32, sd); cv.drawText(ls[i], tx, ty + i * 32, tp);
+            }
+            taken.add(x);
+            shown++;
+        }
+        // lights of the nearest town in view, after sunset
+        float g = (float) Math.max(0, Math.min(1, (2 - sunAlt) / 10.0));
+        if (g > 0.05f) {
+            Object[] best = null; double bd = 1e9, baz = 0;
+            for (Object[] ct : RegionNames.CITIES) {
+                double la = (Double) ct[1], lo = (Double) ct[2];
+                if (la == 0) continue;
+                double nk = (la - lat) * 110.57, ek = (lo - lon) * 111.32 * Math.cos(Math.toRadians(lat));
+                double d = Math.hypot(nk, ek);
+                double az = (Math.toDegrees(Math.atan2(ek, nk)) + 360) % 360;
+                if (d < 4 || d > 45 || Math.abs(angDiff(az, AZ0)) > 80) continue;
+                if (d < bd) { bd = d; best = ct; baz = az; }
+            }
+            if (best != null) {
+                float x = (float) (VW / 2 + angDiff(baz, AZ0) * (VW / SPAN));
+                int idx = Math.max(0, Math.min(n - 1, Math.round(x / 8f)));
+                float y = ys[1][idx] + 6;
+                Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                gp.setShader(new RadialGradient(x, y, 190, Color.argb((int) (95 * g), 255, 170, 80), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                cv.drawCircle(x, y, 190, gp);
+                gp.setShader(null);
+                Random rr = new Random(String.valueOf(best[0]).hashCode());
+                for (int i = 0; i < 26; i++) {
+                    gp.setColor(Color.argb((int) (210 * g), 255, 220, 150));
+                    cv.drawCircle(x + (float) (rr.nextGaussian() * 46), y + (float) (rr.nextGaussian() * 5), 1.8f, gp);
+                }
+                if (g > 0.3f) {
+                    tp.setTextAlign(Paint.Align.CENTER); tp.setTextSize(22); tp.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+                    sd.set(tp); sd.setColor(0xAA000000); sd.setStyle(Paint.Style.STROKE); sd.setStrokeWidth(5);
+                    String t = String.format(java.util.Locale.US, "%s lights \u00b7 %.0f km %s", best[0], bd, RegionNames.dir8(Math.cos(Math.toRadians(baz)), Math.sin(Math.toRadians(baz))));
+                    tp.setColor(Color.argb((int) (235 * g), 255, 228, 175));
+                    cv.drawText(t, x, y - 52, sd); cv.drawText(t, x, y - 52, tp);
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ weather
@@ -329,6 +479,8 @@ final class SkyScene {
             Random r = new Random(ms / (6 * 3600_000L));                      // the pattern holds still for a few hours
             int n = Math.round(3 + cf * 9);
             int col = blend(0xFF8C97B8, 0xFFFFFFFF, day);
+            float glowT = (float) Math.max(0, 1 - Math.abs(sunAlt - 0.5) / 8.0);   // sunset and sunrise light the undersides
+            col = blend(col, 0xFFFFB478, glowT * 0.75f);
             for (int i = 0; i < n; i++) {
                 float cx = r.nextFloat() * VW, cy = 220 + r.nextFloat() * (HORIZON - 520), sz = 90 + r.nextFloat() * 140;
                 int a = (int) (60 + 90 * cf);
@@ -341,8 +493,8 @@ final class SkyScene {
             }
             p.setShader(null);
         }
-        if (wx[1] > 120) {                                                      // hazy air: a warm grey veil low in the sky
-            float a = Math.min(1f, (wx[1] - 100) / 200f);
+        if (wx[1] > 100) {                                                      // hazy air: a warm grey veil low in the sky
+            float a = Math.min(1f, (wx[1] - 80) / 200f);
             p.setShader(new LinearGradient(0, HORIZON - 700, 0, HORIZON, Color.TRANSPARENT, Color.argb((int) (120 * a), 200, 180, 150), Shader.TileMode.CLAMP));
             cv.drawRect(0, HORIZON - 700, VW, HORIZON, p);
             p.setShader(null);
@@ -582,6 +734,43 @@ final class SkyScene {
         if (ph < 0.72) return "waning gibbous";
         if (ph < 0.78) return "last quarter";
         return "waning crescent";
+    }
+
+    private static String rockCached(Context c, SharedPreferences sp, double lat, double lon) {
+        String key = String.format(java.util.Locale.US, "rk1:%.2f,%.2f", Math.round(lat * 20) / 20.0, Math.round(lon * 20) / 20.0);   // about 5 km cells
+        long now = System.currentTimeMillis();
+        String txt = sp.getString("rkTxt", "");
+        if (key.equals(sp.getString("rkKey", "")) && now - sp.getLong("rkAt", 0) < (txt.isEmpty() ? 6 * 3600_000L : 30L * 86400_000L)) return txt;
+        String t = Geo.rockText(lat, lon);
+        sp.edit().putString("rkKey", key).putString("rkTxt", t).putLong("rkAt", now).apply();
+        return t;
+    }
+
+    /** A plain-words line for common rock names; "" when not sure. */
+    private static String rockWords(String lith) {
+        String l = lith.toLowerCase(java.util.Locale.ROOT);
+        String[][] w = {
+                {"basalt", "Cooled lava, dark and dense"}, {"granite", "Slow-cooled magma, hard and coarse"}, {"gneiss", "Banded by heat and pressure, very old"},
+                {"schist", "Flaky layered rock from deep heat"}, {"quartzite", "Very hard, baked sandstone"}, {"sandstone", "Sand grains cemented in layers"},
+                {"limestone", "Built from shells and lime"}, {"dolomite", "Magnesium-rich limestone"}, {"shale", "Pressed mud that splits in thin sheets"},
+                {"mudstone", "Pressed mud, soft and fine"}, {"siltstone", "Fine silt turned to rock"}, {"conglomerate", "Pebbles cemented together"},
+                {"laterite", "Rusty iron-rich crust from weathering"}, {"alluvium", "Loose sand, silt and clay laid by rivers"}, {"sediment", "Loose material laid by water"},
+                {"phyllite", "Fine-grained rock that splits in sheets"}, {"slate", "Fine-grained rock that splits in sheets"}, {"marble", "Limestone baked into crystals"},
+                {"gabbro", "Dark slow-cooled magma"}, {"diorite", "Speckled slow-cooled magma"}, {"rhyolite", "Pale, glassy volcanic rock"}, {"tuff", "Hardened volcanic ash"},
+                {"volcanic", "Hardened volcanic material"}, {"granodiorite", "Slow-cooled magma, hard and speckled"}, {"amphibolite", "Dark rock baked by heat and pressure"}};
+        for (String[] e : w) if (l.contains(e[0])) return e[1];
+        return "";
+    }
+
+    private static String[] rockCard(String rock) {
+        if (rock == null || rock.isEmpty()) return null;
+        String[] p = rock.split(" \\u00b7 ");
+        String lith = p[0].trim(), age = "";
+        for (int i = 1; i < p.length; i++) if (p[i].matches(".*\\d.*Ma.*")) age = p[i].trim();
+        String words = rockWords(lith);
+        String ageW = age.isEmpty() ? "" : age.replace(" Ma", " million years old");
+        String b = words.isEmpty() ? ageW : ageW.isEmpty() ? words : words + " \u00b7 " + ageW;
+        return new String[]{"Rock under you \u00b7 " + lith, b};
     }
 
     private static String airWord(int aqi) { return aqi <= 50 ? "good" : aqi <= 100 ? "fair" : aqi <= 150 ? "poor" : aqi <= 200 ? "hazy" : "very poor"; }
@@ -860,8 +1049,11 @@ final class SkyScene {
         boolean hasPlace = pi != null && !pi.where().isEmpty();
         float bottom = hasPlace ? placeY : placeY + chipH;
         boolean hasUv = isDay && !Float.isNaN(uv) && uv >= 1f;
+        String[] rk = rockCard(rockNow);
+        boolean hasRock = rk != null && !hasUv;      // when the UV card is up it keeps the room
+        float rockY = bottom - row;
         float uvY = (hasPlace ? placeY : placeY + chipH) - row - 8;
-        float endY = (hasUv ? uvY : bottom) - 8;
+        float endY = (hasUv ? uvY : hasRock ? rockY : bottom) - 8;
         int rows = (ch.size() + 1) / 2;
         float y0 = endY - rows * row;
         for (int i = 0; i < ch.size(); i++) {
@@ -879,6 +1071,7 @@ final class SkyScene {
             String a = lv == 0 ? String.format(java.util.Locale.US, "UV %.0f · LOW", uv) : String.format(java.util.Locale.US, "UV %.0f · %s · tans in ~%d min", uv, nm[lv], tan);
             drawChip(cv, 150, uvY, 780, chipH + 8, a, adv[lv], cl[lv]);
         }
+        if (hasRock) drawChip(cv, 150, rockY, 780, chipH, rk[0], rk[1], 0xFFB08460);
         if (hasPlace) drawChip(cv, 150, placeY, 780, chipH, pi.where(), pi.ground(), 0xFF78B45A);
     }
 }
