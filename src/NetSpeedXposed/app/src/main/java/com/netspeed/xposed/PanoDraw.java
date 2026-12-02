@@ -3,6 +3,8 @@ package com.netspeed.xposed;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -36,6 +38,8 @@ final class PanoDraw {
 
     /** Switches: full = the app viewer (everything), otherwise the lock-screen wallpaper (sky and sun/moon below the horizon only). */
     boolean full = false, cons = true, towns = true;
+    boolean ground3d = false;                 // the tilted 3D ground with places and hanging labels (lock screen)
+    private Bitmap reliefBmp;
     float ghostLimit = -1f;                   // things below the horizon are drawn only above this y; negative = not at all
     float pillY = -1f;                        // y of the "tilt down" pill in the viewer, negative = none
     String selBody;                           // key of the tapped star or planet ("P2", "S5")
@@ -239,7 +243,13 @@ final class PanoDraw {
             p.setAlpha(255);
         }
 
-        ridges(cv, lt, sun.alt);
+        if (ground3d && d.relShade != null) {
+            cv.save();
+            cv.clipRect(0, 0, W, yh + 2 * s);          // hills above the horizon stay; the land below it becomes the 3D ground
+            ridges(cv, lt, sun.alt);
+            cv.restore();
+            ground(cv, yh, lt);
+        } else ridges(cv, lt, sun.alt);
         below(cv, ms, lat, lon, sun, moon, yh);
 
         // peak names
@@ -485,6 +495,146 @@ final class PanoDraw {
         else cv.drawOval(el, p);
         cv.restoreToCount(sv);
         cv.restore();
+    }
+
+    // ------------------------------------------------------------------ the 3D ground (tilted map in the direction you face)
+
+    private static final double GC = 6.0;                       // km added to the depth so the ground fills the screen
+    private float gFF, gKK;
+
+    /** Ground position (km east, km north of you) to the screen. */
+    private float[] gp(double e, double n) {
+        double h = Math.toRadians(heading);
+        double Z = n * Math.cos(h) + e * Math.sin(h), X = e * Math.cos(h) - n * Math.sin(h);
+        double Zp = Math.max(2.2, Z + GC);
+        return new float[]{(float) (W / 2.0 + gFF * X / Zp), (float) (py(0) + gKK / Zp), (float) (Z)};
+    }
+
+    private float[] gpAz(double az, double km) {
+        return gp(km * Math.sin(Math.toRadians(az)), km * Math.cos(Math.toRadians(az)));
+    }
+
+    private void makeRelief() {
+        int n = PanoData.RN;
+        int[] px = new int[n * n];
+        for (int gy = 0; gy < n; gy++) for (int gx = 0; gx < n; gx++) {
+            int i = gy * n + gx;
+            int g = (int) (0.8 * (d.relShade[i] & 255) + 0.2 * (d.relH[i] & 255));
+            double ex = ((gx + 0.5) / n - 0.5) * 2, ny = (0.5 - (gy + 0.5) / n) * 2, rr = Math.hypot(ex, ny);
+            double t = Math.max(0, Math.min(1, (rr - 0.55) / 0.45));
+            int a = (int) (255 * (1 - t * t * (3 - 2 * t)));
+            px[i] = (a << 24) | (g << 16) | (g << 8) | g;
+        }
+        reliefBmp = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888);
+    }
+
+    private void ground(Canvas cv, float yh, float lt) {
+        gFF = 0.898f * W; gKK = 2.662f * H;
+        int[] nb = {Color.rgb(11, 13, 24), Color.rgb(22, 30, 54), Color.rgb(24, 34, 60)};
+        int[] db = {Color.rgb(48, 64, 56), Color.rgb(76, 94, 62), Color.rgb(44, 40, 24)};
+        int base = lerp(nb[0], db[0], lt), mid = lerp(nb[1], db[1], lt), tint = lerp(nb[2], db[2], lt);
+        // base colour under the picture, a little lighter towards you
+        p.setShader(new LinearGradient(0, yh, 0, H, base, lerp(base, mid, 0.7f), Shader.TileMode.CLAMP));
+        cv.drawRect(0, yh, W, H, p);
+        p.setShader(null);
+        if (reliefBmp == null) makeRelief();
+        // the relief picture, laid on the ground and turned to the direction you face
+        final int GM = 32;
+        float[] v = new float[(GM + 1) * (GM + 1) * 2];
+        int k = 0;
+        for (int j = 0; j <= GM; j++) for (int i = 0; i <= GM; i++) {
+            double e = (i / (double) GM - 0.5) * 2 * PanoData.REL_KM, nn = (0.5 - j / (double) GM) * 2 * PanoData.REL_KM;
+            float[] q = gp(e, nn);
+            v[k++] = q[0]; v[k++] = q[1];
+        }
+        float night = 1 - lt;
+        float[] cmv = {
+                2f * Color.red(tint) / 255f, 0, 0, 0, Color.red(mid) - Color.red(tint),
+                0, 2f * Color.green(tint) / 255f, 0, 0, Color.green(mid) - Color.green(tint),
+                0, 0, 2f * Color.blue(tint) / 255f, 0, Color.blue(mid) - Color.blue(tint),
+                0, 0, 0, 0.62f - 0.04f * lt, 0};
+        Paint mp = new Paint(Paint.FILTER_BITMAP_FLAG);
+        mp.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(cmv)));
+        cv.save();
+        cv.clipRect(0, yh, W, H);
+        cv.drawBitmapMesh(reliefBmp, GM, GM, v, 0, null, 0, mp);
+        cv.restore();
+        // mist where the ground meets the horizon
+        int mc = lerp(Color.rgb(24, 30, 52), Color.rgb(150, 168, 170), lt);
+        p.setShader(new LinearGradient(0, yh, 0, yh + 190 * s, Color.argb(255, Color.red(base), Color.green(base), Color.blue(base)), Color.argb(0, Color.red(base), Color.green(base), Color.blue(base)), Shader.TileMode.CLAMP));
+        cv.drawRect(0, yh, W, yh + 190 * s, p);
+        p.setShader(null);
+        // grid: distance arcs and bearing lines
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1.2f, 1.8f * s));
+        for (int km : new int[]{5, 10, 20, 30}) {
+            Path pa = new Path();
+            boolean first = true;
+            for (double az = heading - 48; az <= heading + 48; az += 2) {
+                float[] q = gpAz(az, km);
+                if (first) { pa.moveTo(q[0], q[1]); first = false; } else pa.lineTo(q[0], q[1]);
+            }
+            p.setColor(Color.argb(lt > 0.5f ? 80 : 62, 255, 255, 255));
+            cv.drawPath(pa, p);
+        }
+        p.setStrokeWidth(Math.max(1f, 1.2f * s)); p.setColor(Color.argb(38, 255, 255, 255));
+        for (int az = ((int) heading / 15) * 15 - 45; az <= heading + 45; az += 15) {
+            Path pa = new Path();
+            float[] q0 = gpAz(az, 2.5);
+            pa.moveTo(q0[0], q0[1]);
+            for (double km : new double[]{5, 10, 20, 30, 40}) { float[] q = gpAz(az, km); pa.lineTo(q[0], q[1]); }
+            cv.drawPath(pa, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+        groundPlaces(cv, yh, lt);
+    }
+
+    /** Pins on the ground at their true place and hanging name cards under the info cards. */
+    private void groundPlaces(Canvas cv, float yh, float lt) {
+        List<Object[]> all = new ArrayList<>();                  // {name, az, km, kind}
+        for (Object[] t : townList()) all.add(new Object[]{t[0], t[1], t[2], ((String) t[0]).toLowerCase(java.util.Locale.ROOT).contains("dam") ? 'd' : 't'});
+        for (PanoData.Pk k : d.peaks) if (k.km <= 36) all.add(new Object[]{k.name, k.az, k.km, 'p'});
+        all.sort((a, b) -> Double.compare((Double) a[2], (Double) b[2]));
+        List<Object[]> vis = new ArrayList<>();                  // {name, az, km, kind, x, y}
+        for (Object[] o : all) {
+            float[] q = gpAz((Double) o[1], (Double) o[2]);
+            if (q[2] < -1 || q[0] < 60 * s || q[0] > W - 60 * s || q[1] < yh + 10 * s || q[1] > H * 0.80f) continue;
+            vis.add(new Object[]{o[0], o[1], o[2], o[3], q[0], q[1]});
+            if (vis.size() >= 4) break;
+        }
+        if (vis.isEmpty()) return;
+        vis.sort((a, b) -> Float.compare((Float) a[4], (Float) b[4]));
+        int n = vis.size();
+        float ly = H * 0.853f;
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); p.setTextSize(27 * s);
+        float maxW = 0;
+        for (Object[] o : vis) maxW = Math.max(maxW, p.measureText((String) o[0]));
+        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(21 * s);
+        for (Object[] o : vis) maxW = Math.max(maxW, p.measureText(String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1]))));
+        float cw = maxW + 36 * s, x0 = 0.5f * cw + 30 * s, x1 = W - 0.5f * cw - 30 * s;
+        for (int i = 0; i < n; i++) {
+            Object[] o = vis.get(i);
+            char kind = (Character) o[3];
+            int col = kind == 'p' ? Color.rgb(255, 170, 90) : kind == 'd' ? Color.rgb(120, 170, 255) : Color.rgb(255, 214, 150);
+            float x = (Float) o[4], y = (Float) o[5];
+            float lx = n == 1 ? W / 2f : x0 + (x1 - x0) * i / (n - 1f);
+            if (n > 1 && (x1 - x0) / (n - 1f) < cw) lx = x0 + (x1 - x0) * i / (n - 1f);
+            // pin on the ground
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col)));
+            cv.drawOval(new RectF(x - 18 * s, y - 7 * s, x + 18 * s, y + 7 * s), p);
+            p.setColor(Color.argb(80, Color.red(col), Color.green(col), Color.blue(col)));
+            cv.drawLine(x, y + 8 * s, lx, ly - 6 * s, p);
+            p.setStyle(Paint.Style.FILL); p.setColor(col);
+            if (kind == 'p') { Path tri = new Path(); tri.moveTo(x, y - 30 * s); tri.lineTo(x - 12 * s, y); tri.lineTo(x + 12 * s, y); tri.close(); cv.drawPath(tri, p); }
+            else if (kind == 'd') cv.drawRect(x - 9 * s, y - 9 * s, x + 9 * s, y + 9 * s, p);
+            else cv.drawCircle(x, y - 8 * s, 8 * s, p);
+            // hanging card
+            RectF r = new RectF(lx - cw / 2, ly, lx + cw / 2, ly + 74 * s);
+            p.setColor(Color.argb(lt > 0.5f ? 150 : 175, 8, 14, 30)); cv.drawRoundRect(r, 18 * s, 18 * s, p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col))); cv.drawRoundRect(r, 18 * s, 18 * s, p);
+            p.setStyle(Paint.Style.FILL);
+            text(cv, (String) o[0], lx, ly + 33 * s, 27 * s, true, Color.WHITE, Paint.Align.CENTER, 0);
+            text(cv, String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1])), lx, ly + 62 * s, 21 * s, false, Color.rgb(215, 224, 245), Paint.Align.CENTER, 0);
+        }
     }
 
     // ------------------------------------------------------------------ below the horizon

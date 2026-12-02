@@ -20,7 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 4;
+    static final int VER = 5;
+    static final int RN = 192;                      // the ground picture: RN x RN cells
+    static final float REL_KM = 24f;                // ... covering this far in each direction
 
     static final class Pk {
         String name;
@@ -33,6 +35,7 @@ final class PanoData {
     final float[][] hz = new float[BANDS][N];
     final List<Pk> peaks = new ArrayList<>();
     final List<double[]> glow = new ArrayList<>();  // {azimuth, strength, km}
+    byte[] relShade, relH;                           // shaded relief of the land around you (north up), for the lock screen ground
     boolean osmOk;                                   // false when the named-peak download failed; the data is rebuilt later
 
     /** The place the data was built for, kept in memory while the process lives. */
@@ -156,6 +159,7 @@ final class PanoData {
                 km += km < 6 ? 0.1 : km < 20 ? 0.2 : 0.4;
             }
         }
+        d.buildRelief(lat, lon);
         d.loadPeaks(c, lat, lon, eye, REFF);
         // glow of the towns: big ones strong, small ones faint
         String[] big = {"Pune", "Pimpri-Chinchwad", "Mumbai", "Thane", "Panvel", "Nashik", "Hadapsar", "Kolhapur", "Satara"};
@@ -170,6 +174,35 @@ final class PanoData {
             d.glow.add(new double[]{az, (b ? 1.0 : 0.3) / (1 + km / 18.0), km});
         }
         return d;
+    }
+
+    /** Moonlit-style shaded relief of the ground within REL_KM, light from the north-west. */
+    private void buildRelief(double lat, double lon) {
+        int n = RN;
+        double cell = 2.0 * REL_KM / n, cl = Math.cos(Math.toRadians(lat));
+        float[] h = new float[n * n];
+        float last = obsEle, mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
+        for (int gy = 0; gy < n; gy++) for (int gx = 0; gx < n; gx++) {
+            double e = (gx + 0.5 - n / 2.0) * cell, nn = (n / 2.0 - gy - 0.5) * cell;
+            float v = elev(lat + nn / 111.2, lon + e / (111.2 * cl));
+            if (Float.isNaN(v)) v = last;
+            last = v; h[gy * n + gx] = v;
+            mn = Math.min(mn, v); mx = Math.max(mx, v);
+        }
+        relShade = new byte[n * n]; relH = new byte[n * n];
+        double cm = cell * 1000.0;
+        for (int gy = 0; gy < n; gy++) for (int gx = 0; gx < n; gx++) {
+            int i = gy * n + gx;
+            double sh = 0.5;
+            if (gy > 0 && gx > 0 && gy < n - 1 && gx < n - 1) {
+                double sx = (h[i + 1] - h[i - 1]) / (2 * cm) * 3.0, sy = (h[i - n] - h[i + n]) / (2 * cm) * 3.0;
+                double nm = Math.sqrt(sx * sx + sy * sy + 1);
+                double dot = (0.485 * sx - 0.485 * sy + 0.728) / nm;
+                sh = Math.max(0, Math.min(1, 0.5 + (dot - 0.728) * 2.2));
+            }
+            relShade[i] = (byte) Math.round(sh * 255);
+            relH[i] = (byte) Math.round((h[i] - mn) / Math.max(1f, mx - mn) * 255);
+        }
     }
 
     private void parsePeaks(String js, List<Pk> all) throws Exception {
@@ -282,6 +315,8 @@ final class PanoData {
             for (Pk p : d.peaks) { o.writeUTF(p.name); o.writeDouble(p.lat); o.writeDouble(p.lon); o.writeDouble(p.km); o.writeDouble(p.az); o.writeDouble(p.ang); o.writeInt(p.ele); }
             o.writeInt(d.glow.size());
             for (double[] g : d.glow) { o.writeDouble(g[0]); o.writeDouble(g[1]); o.writeDouble(g[2]); }
+            o.writeInt(d.relShade == null ? 0 : d.relShade.length);
+            if (d.relShade != null) { o.write(d.relShade); o.write(d.relH); }
         } catch (Throwable ignored) { }
     }
 
@@ -301,6 +336,8 @@ final class PanoData {
             }
             int ng = in.readInt();
             for (int i = 0; i < ng; i++) d.glow.add(new double[]{in.readDouble(), in.readDouble(), in.readDouble()});
+            int nr = in.readInt();
+            if (nr == RN * RN) { d.relShade = new byte[nr]; d.relH = new byte[nr]; in.readFully(d.relShade); in.readFully(d.relH); }
             return d;
         } catch (Throwable t) { return null; }
     }
