@@ -217,10 +217,15 @@ public class PanoActivity extends Activity {
                     p.setStrokeWidth(1.5f * s); p.setColor(Color.rgb(70, 80, 110)); cv.drawLine(60 * s, my, W - 60 * s, my, p);
                     p.setColor(Color.rgb(240, 225, 195)); cv.drawCircle(cx, my, 20 * s, p);
                     p.setColor(Color.rgb(200, 160, 120)); p.setStrokeWidth(3 * s); cv.drawLine(cx - 18 * s, my - 5 * s, cx + 18 * s, my - 5 * s, p); cv.drawLine(cx - 16 * s, my + 7 * s, cx + 16 * s, my + 7 * s, p);
-                    for (int q = 0; q < 4; q++) {
+                    Integer[] ord = {0, 1, 2, 3};
+                    final double[][] mo2 = mo;
+                    java.util.Arrays.sort(ord, (u, v2) -> Double.compare(mo2[u][0], mo2[v2][0]));
+                    for (int r = 0; r < 4; r++) {
+                        int q = ord[r];
                         float mx = cx + (float) mo[q][0] * sc;
                         p.setColor(Color.rgb(255, 245, 225)); cv.drawCircle(mx, my, 7 * s, p);
-                        txt(cv, PanoSky.MOONS[q], mx, my + (q % 2 == 0 ? 34 : -16) * s, 20 * s, false, Color.rgb(200, 208, 235), Paint.Align.CENTER);
+                        float dy = r % 3 == 0 ? 34 : r % 3 == 1 ? -16 : 62;
+                        txt(cv, PanoSky.MOONS[q], mx, my + dy * s, 20 * s, false, Color.rgb(200, 208, 235), Paint.Align.CENTER);
                     }
                     txt(cv, "E", 40 * s, my + 8 * s, 20 * s, true, Color.rgb(140, 150, 180), Paint.Align.CENTER);
                     txt(cv, "W", W - 40 * s, my + 8 * s, 20 * s, true, Color.rgb(140, 150, 180), Paint.Align.CENTER);
