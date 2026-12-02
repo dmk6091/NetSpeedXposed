@@ -257,7 +257,7 @@ final class TerrainMaker {
         double bestW = Double.NaN;
         float wbx = 0, wby = 0;
         final boolean bigMap = (H / S * mpp / 2000.0) > 60;
-        if (bigMap) { halfLat = Math.min(halfLat, 0.45); halfLon = Math.min(halfLon, 0.47); WpStatus.note("wide map: wetlands and mangroves drawn only within about 50 km, no OpenStreetMap peak names (built-in list used)"); }
+        if (bigMap) { halfLat = Math.min(halfLat, 0.45); halfLon = Math.min(halfLon, 0.47); WpStatus.note("wide map: wetlands and mangroves drawn only within about 50 km (a whole region is too much to download); peaks with no name in OpenStreetMap show only their height"); }
         try {
             String q = String.format(Locale.US, "[out:json][timeout:25][maxsize:60000000];(way[natural=wetland](%.4f,%.4f,%.4f,%.4f);relation[natural=wetland](%.4f,%.4f,%.4f,%.4f);way[wetland=mangrove][natural!=wetland](%.4f,%.4f,%.4f,%.4f););out geom qt;",
                     lat - halfLat, lon - halfLon, lat + halfLat, lon + halfLon, lat - halfLat, lon - halfLon, lat + halfLat, lon + halfLon, lat - halfLat, lon - halfLon, lat + halfLat, lon + halfLon);
