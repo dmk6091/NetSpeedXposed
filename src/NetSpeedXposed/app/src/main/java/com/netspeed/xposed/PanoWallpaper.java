@@ -165,6 +165,7 @@ public class PanoWallpaper extends WallpaperService {
                     Bitmap cb = cards;
                     if (cb != null) {   // the old lock picture was shown about 1.3x zoomed by Android; keep the cards the same size
                         cv.save();
+                        cv.translate(0, -0.05f * H);                 // and clear of the charging line at the bottom
                         cv.scale(1.3f, 1.3f, W / 2f, H / 2f);
                         cv.drawBitmap(cb, 0, 0, null);
                         cv.restore();
