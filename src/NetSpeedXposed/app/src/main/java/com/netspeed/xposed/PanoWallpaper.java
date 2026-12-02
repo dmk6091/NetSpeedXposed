@@ -163,7 +163,12 @@ public class PanoWallpaper extends WallpaperService {
                     String hint = "Facing " + PanoDraw.compass(hd) + " " + Math.round(hd) + "°";
                     d.render(cv, W, H, drawAt, lat, lon, hd, pt, 0.47f, H * 0.31f + 110f * W / 1080f, H * 0.31f, 6, hint);
                     Bitmap cb = cards;
-                    if (cb != null) cv.drawBitmap(cb, 0, 0, null);
+                    if (cb != null) {   // the old lock picture was shown about 1.3x zoomed by Android; keep the cards the same size
+                        cv.save();
+                        cv.scale(1.3f, 1.3f, W / 2f, H / 2f);
+                        cv.drawBitmap(cb, 0, 0, null);
+                        cv.restore();
+                    }
                 }
             } catch (Throwable ignored) {
             } finally {
