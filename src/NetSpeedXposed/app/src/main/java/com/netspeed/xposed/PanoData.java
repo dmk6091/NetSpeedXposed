@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 3;
+    static final int VER = 4;
 
     static final class Pk {
         String name;
@@ -33,6 +33,7 @@ final class PanoData {
     final float[][] hz = new float[BANDS][N];
     final List<Pk> peaks = new ArrayList<>();
     final List<double[]> glow = new ArrayList<>();  // {azimuth, strength, km}
+    boolean osmOk;                                   // false when the named-peak download failed; the data is rebuilt later
 
     /** The place the data was built for, kept in memory while the process lives. */
     static volatile PanoData cur;
@@ -54,11 +55,12 @@ final class PanoData {
     /** Loads from the saved copy when it is for this place (within 1.5 km, under 30 days), else builds it. Worker thread only. */
     static PanoData load(Context c, double lat, double lon) throws Exception {
         PanoData m = cur;
-        if (m != null && dist(m.lat, m.lon, lat, lon) < 1.5) return m;
+        if (m != null && dist(m.lat, m.lon, lat, lon) < 1.5 && m.osmOk) return m;
         TerrainMaker.cacheDir = c.getCacheDir();
         File f = new File(c.getFilesDir(), "pano.bin");
         PanoData d = read(f);
-        if (d != null && dist(d.lat, d.lon, lat, lon) < 1.5 && System.currentTimeMillis() - f.lastModified() < 30L * 86400000L) {
+        if (d != null && dist(d.lat, d.lon, lat, lon) < 1.5 && System.currentTimeMillis() - f.lastModified() < 30L * 86400000L
+                && (d.osmOk || System.currentTimeMillis() - f.lastModified() < 5 * 60_000L)) {
             cur = d;
             return d;
         }
@@ -170,27 +172,40 @@ final class PanoData {
         return d;
     }
 
+    private void parsePeaks(String js, List<Pk> all) throws Exception {
+        org.json.JSONArray els = new org.json.JSONObject(js).getJSONArray("elements");
+        for (int i = 0; i < els.length(); i++) {
+            org.json.JSONObject e = els.getJSONObject(i), tg = e.optJSONObject("tags");
+            if (tg == null || !e.has("lat")) continue;
+            String nm = tg.optString("name:en", tg.optString("name", ""));
+            if (nm.isEmpty() || !nm.matches("[\\p{IsLatin}\\p{N}\\p{P}\\p{Zs}]+")) continue;
+            Pk p = new Pk();
+            p.name = nm; p.lat = e.getDouble("lat"); p.lon = e.getDouble("lon");
+            String ev = tg.optString("ele", "").replaceAll("[^0-9.]", "");
+            try { p.ele = ev.isEmpty() ? 0 : (int) Math.round(Double.parseDouble(ev)); } catch (Throwable t) { p.ele = 0; }
+            boolean dup = false;
+            for (Pk o : all) if (o.name.equalsIgnoreCase(p.name) && dist(o.lat, o.lon, p.lat, p.lon) < 1.0) { dup = true; break; }
+            if (!dup) all.add(p);
+        }
+    }
+
     private void loadPeaks(Context c, double lat, double lon, double eye, double REFF) {
         List<Pk> all = new ArrayList<>();
         try {
             double dLat = 66 / 110.57, dLon = 66 / (111.32 * Math.cos(Math.toRadians(lat)));
             String bb = String.format(Locale.US, "(%.4f,%.4f,%.4f,%.4f)", lat - dLat, lon - dLon, lat + dLat, lon + dLon);
             String js = TerrainMaker.overpass("[out:json][timeout:40];node[\"natural\"=\"peak\"][\"name\"]" + bb + ";out tags center 400;");
-            if (js != null) {
-                org.json.JSONArray els = new org.json.JSONObject(js).getJSONArray("elements");
-                for (int i = 0; i < els.length(); i++) {
-                    org.json.JSONObject e = els.getJSONObject(i), tg = e.optJSONObject("tags");
-                    if (tg == null || !e.has("lat")) continue;
-                    String nm = tg.optString("name:en", tg.optString("name", ""));
-                    if (nm.isEmpty() || !nm.matches("[\\p{IsLatin}\\p{N}\\p{P}\\p{Zs}]+")) continue;
-                    Pk p = new Pk();
-                    p.name = nm; p.lat = e.getDouble("lat"); p.lon = e.getDouble("lon");
-                    String ev = tg.optString("ele", "").replaceAll("[^0-9.]", "");
-                    try { p.ele = ev.isEmpty() ? 0 : (int) Math.round(Double.parseDouble(ev)); } catch (Throwable t) { p.ele = 0; }
-                    all.add(p);
-                }
-            }
+            if (js != null) { parsePeaks(js, all); osmOk = !all.isEmpty(); }
         } catch (Throwable ignored) { }
+        if (all.isEmpty()) {   // servers busy: use the peak names the map wallpaper already saved, if any
+            try {
+                File[] fs = c.getCacheDir().listFiles();
+                if (fs != null) for (File f : fs) if (f.getName().startsWith("peaknames_") && f.getName().endsWith(".json")) {
+                    try { parsePeaks(new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8"), all); } catch (Throwable ignored) { }
+                }
+            } catch (Throwable ignored) { }
+            if (!all.isEmpty()) osmOk = true;
+        }
         for (Object[] k : RegionNames.PEAKS) {
             Pk p = new Pk();
             p.name = (String) k[0]; p.lat = (Double) k[1]; p.lon = (Double) k[2]; p.ele = (Integer) k[3];
@@ -227,7 +242,7 @@ final class PanoData {
 
     private static void write(File f, PanoData d) {
         try (DataOutputStream o = new DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(f)))) {
-            o.writeInt(VER); o.writeDouble(d.lat); o.writeDouble(d.lon); o.writeFloat(d.obsEle);
+            o.writeInt(VER); o.writeBoolean(d.osmOk); o.writeDouble(d.lat); o.writeDouble(d.lon); o.writeFloat(d.obsEle);
             for (int b = 0; b < BANDS; b++) for (int i = 0; i < N; i++) o.writeFloat(d.hz[b][i]);
             o.writeInt(d.peaks.size());
             for (Pk p : d.peaks) { o.writeUTF(p.name); o.writeDouble(p.lat); o.writeDouble(p.lon); o.writeDouble(p.km); o.writeDouble(p.az); o.writeDouble(p.ang); o.writeInt(p.ele); }
@@ -241,6 +256,7 @@ final class PanoData {
         try (DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f)))) {
             if (in.readInt() != VER) return null;
             PanoData d = new PanoData();
+            d.osmOk = in.readBoolean();
             d.lat = in.readDouble(); d.lon = in.readDouble(); d.obsEle = in.readFloat();
             for (int b = 0; b < BANDS; b++) for (int i = 0; i < N; i++) d.hz[b][i] = in.readFloat();
             int np = in.readInt();

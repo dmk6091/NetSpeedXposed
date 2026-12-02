@@ -42,8 +42,8 @@ final class PanoDraw {
     private final Paint add = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint spr = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Bitmap dotMw, dotCity;
-    private final float[] fra = new float[600], fdec = new float[600], fmag = new float[600];
-    private final float[] mra = new float[1300], mdec = new float[1300], mbr = new float[1300];
+    private final float[] fra = new float[1600], fdec = new float[1600], fmag = new float[1600];
+    private final float[] mra = new float[2600], mdec = new float[2600], mbr = new float[2600];
 
     PanoDraw(PanoData data) {
         d = data;
@@ -254,10 +254,10 @@ final class PanoDraw {
             if (aa[0] < 1) continue;
             float x = px(aa[1], aa[0]), y = py(aa[0]);
             if (x < -40 || x > W + 40 || y < -40 || y > H) continue;
-            float a = 30f * mbr[i] * dark * cl * (float) Math.min(1, aa[0] / 12.0);
+            float a = 17f * mbr[i] * dark * cl * (float) Math.min(1, aa[0] / 12.0);
             if (a < 1) continue;
             spr.setAlpha((int) Math.min(255, a));
-            float r = 26 * s;
+            float r = 34 * s;
             cv.drawBitmap(dotMw, null, new RectF(x - r, y - r, x + r, y + r), spr);
         }
         // faint stars
@@ -336,7 +336,8 @@ final class PanoDraw {
         int[] nightC = {Color.rgb(44, 50, 86), Color.rgb(28, 32, 58), Color.rgb(11, 13, 24)};
         float yh = py(0);
         for (int b = PanoData.BANDS - 1; b >= 0; b--) {
-            int col = lerp(nightC[b], dayC[b], lt);
+            int ci = PanoData.BANDS - 1 - b;
+            int col = lerp(nightC[ci], dayC[ci], lt);
             if (cloud > 0.2f && b < 2) col = lerp(col, grayOf(col), Math.min(0.5f, cloud * 0.5f) * lt);
             Path path = new Path();
             float minY = H;
