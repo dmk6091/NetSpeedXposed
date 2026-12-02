@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 6;
+    static final int VER = 7;
     static final int RN = 192;                      // the ground picture: RN x RN cells
     static final float REL_KM = 24f;                // ... covering this far in each direction
 
@@ -251,7 +251,8 @@ final class PanoData {
                 else if ("waterfall".equals(tg.optString("waterway"))) k = 'f';
                 else if ("water".equals(tg.optString("natural"))) k = 'l';
                 else k = 's';
-                if (k == 'l' && nm.toLowerCase(Locale.ROOT).contains("dam")) continue;   // dams come from the dam list
+                String lnm = nm.toLowerCase(Locale.ROOT);
+                if (k == 'l' && (lnm.contains("dam") || lnm.contains("pool") || lnm.contains("swim") || lnm.contains("club") || lnm.contains("resort") || lnm.contains("fountain") || lnm.contains("gym") || lnm.contains("jym"))) continue;   // dams come from the dam list; skip private pools   // dams come from the dam list
                 boolean dup = false;
                 for (Object[] o : feats) if (((String) o[0]).equalsIgnoreCase(nm) && (Character) o[3] == k) { dup = true; break; }
                 if (!dup) feats.add(new Object[]{nm, la, lo, k});

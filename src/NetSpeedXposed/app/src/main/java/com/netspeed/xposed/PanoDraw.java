@@ -608,21 +608,33 @@ final class PanoDraw {
         if (vis.isEmpty()) return;
         vis.sort((a, b) -> Float.compare((Float) a[4], (Float) b[4]));
         int n = vis.size();
-        float ly = H * 0.8435f;
-        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); p.setTextSize(24 * s);
-        float maxW = 0;
-        for (Object[] o : vis) maxW = Math.max(maxW, p.measureText((String) o[0]));
-        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(18 * s);
-        for (Object[] o : vis) maxW = Math.max(maxW, p.measureText(String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1]))));
-        float cw = maxW + 36 * s, x0 = 0.5f * cw + 30 * s, x1 = W - 0.5f * cw - 30 * s;
+        float ly = H * 0.8475f;
+        float gap = 8 * s, avail = W - 40 * s - (n - 1) * gap, cap = avail / n;
+        float[] cws = new float[n];
+        String[] nms = new String[n];
+        float tot = 0;
+        for (int i = 0; i < n; i++) {
+            Object[] o = vis.get(i);
+            String nm = (String) o[0];
+            p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); p.setTextSize(24 * s);
+            while (nm.length() > 4 && p.measureText(nm) > cap - 24 * s) nm = nm.substring(0, nm.length() - 1).trim();
+            if (!nm.equals(o[0])) nm += "…";
+            nms[i] = nm;
+            float w1 = p.measureText(nm);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(18 * s);
+            w1 = Math.max(w1, p.measureText(String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1]))));
+            cws[i] = Math.min(cap, w1 + 24 * s);
+            tot += cws[i];
+        }
+        float cx = (W - (tot + (n - 1) * gap)) / 2f;
         for (int i = 0; i < n; i++) {
             Object[] o = vis.get(i);
             char kind = (Character) o[3];
             int col = kind == 'd' ? Color.rgb(120, 170, 255) : kind == 'w' ? Color.rgb(120, 220, 140) : kind == 'l' ? Color.rgb(110, 220, 235)
                     : kind == 'r' ? Color.rgb(90, 160, 255) : kind == 'f' ? Color.rgb(170, 235, 255) : kind == 's' ? Color.rgb(255, 170, 90) : Color.rgb(255, 214, 150);
             float x = (Float) o[4], y = (Float) o[5];
-            float lx = n == 1 ? W / 2f : x0 + (x1 - x0) * i / (n - 1f);
-            if (n > 1 && (x1 - x0) / (n - 1f) < cw) lx = x0 + (x1 - x0) * i / (n - 1f);
+            float cw = cws[i], lx = cx + cw / 2;
+            cx += cw + gap;
             // pin on the ground
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col)));
             cv.drawOval(new RectF(x - 18 * s, y - 7 * s, x + 18 * s, y + 7 * s), p);
@@ -638,7 +650,7 @@ final class PanoDraw {
             p.setColor(Color.argb(lt > 0.5f ? 150 : 175, 8, 14, 30)); cv.drawRoundRect(r, 18 * s, 18 * s, p);
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col))); cv.drawRoundRect(r, 18 * s, 18 * s, p);
             p.setStyle(Paint.Style.FILL);
-            text(cv, (String) o[0], lx, ly + 27 * s, 24 * s, true, Color.WHITE, Paint.Align.CENTER, 0);
+            text(cv, nms[i], lx, ly + 27 * s, 24 * s, true, Color.WHITE, Paint.Align.CENTER, 0);
             text(cv, String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1])), lx, ly + 51 * s, 18 * s, false, Color.rgb(215, 224, 245), Paint.Align.CENTER, 0);
         }
     }
