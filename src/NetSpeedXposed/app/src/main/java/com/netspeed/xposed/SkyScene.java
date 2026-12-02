@@ -769,6 +769,8 @@ final class SkyScene {
         for (int i = 1; i < p.length; i++) if (p[i].matches(".*\\d.*Ma.*")) age = p[i].trim();
         String words = rockWords(lith);
         String ageW = age.isEmpty() ? "" : age.replace(" Ma", " million years old");
+        String[] st0 = rockStory(lith, age);
+        if (st0 != null && st0[0].startsWith("India crossed")) ageW = "about 66 million years old";   // Deccan lava: one short eruption
         String b = words.isEmpty() ? ageW : ageW.isEmpty() ? words : words + " \u00b7 " + ageW;
         String era = eraWords(age);
         String t = "Rock under you \u00b7 " + lith;
