@@ -158,7 +158,7 @@ public class PanoWallpaper extends WallpaperService {
                     cv.drawText(status, W / 2f, H * 0.45f, tp);
                 } else {
                     d.cloud = SkyScene.cloudNowFrac();
-                    d.full = false; d.cons = true; d.ghostLimit = H * 0.58f; d.pillY = -1f; d.selBody = null;
+                    d.full = false; d.cons = true; d.ghostLimit = H * 0.49f; d.pillY = -1f; d.selBody = null;
                     float hd = gotSensor ? head : 180f;
                     float pt = Math.max(-6f, Math.min(90f, gotSensor ? pit : 0f));
                     String hint = "Facing " + PanoDraw.compass(hd) + " " + Math.round(hd) + "°";

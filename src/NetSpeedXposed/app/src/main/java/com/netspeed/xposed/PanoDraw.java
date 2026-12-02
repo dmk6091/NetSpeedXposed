@@ -491,6 +491,7 @@ final class PanoDraw {
 
     /** A dashed, dim disc where a body is behind the Earth. Returns true when it is on screen. */
     private boolean ghost(Canvas cv, float x, float y, float R, int col, String l1, String l2, float lim, List<RectF> placed) {
+        if (!full) R *= 0.6f;                      // on the lock screen only a small marker fits above the cards
         if (x < -R * 2 || x > W + R * 2 || y - R > lim || y + R < 0) return false;
         int cr = Color.red(col), cg = Color.green(col), cb = Color.blue(col);
         p.setShader(new RadialGradient(x, y, R * 3f, Color.argb(60, cr, cg, cb), Color.argb(0, cr, cg, cb), Shader.TileMode.CLAMP));
@@ -501,7 +502,12 @@ final class PanoDraw {
         dash.setColor(Color.argb(235, cr, cg, cb)); dash.setStrokeWidth(3f * s);
         dash.setPathEffect(new DashPathEffect(new float[]{9 * s, 7 * s}, 0));
         cv.drawCircle(x, y, R + 4 * s, dash);
-        if (y + R + 66 * s <= lim) {
+        if (!full) {
+            if (y + R < lim && x > 40 * s && x < W - 40 * s) {
+                RectF r = new RectF(x + R + 8 * s, y - 20 * s, x + R + 8 * s + 330 * s, y + 12 * s);
+                if (!hits(placed, r)) { placed.add(r); text(cv, l1, x + R + 12 * s, y + 8 * s, 21 * s, true, Color.rgb(255, 226, 170), Paint.Align.LEFT, 0); }
+            }
+        } else if (y + R + 66 * s <= lim) {
             RectF r = new RectF(x - 230 * s, y + R + 8 * s, x + 230 * s, y + R + 66 * s);
             if (!hits(placed, r)) {
                 placed.add(r);
@@ -520,13 +526,13 @@ final class PanoDraw {
         if (sun.alt < -0.8) {
             double[] ev = PanoSky.events("Sun", ms, lat, lon);
             String l2 = ev[0] > 0 ? "rises " + PanoSky.hm((long) ev[0], ms) + " at " + PanoSky.dir(ev[1]) : "";
-            if (!ghost(cv, px(sun.az, sun.alt), py(sun.alt), 40 * s, Color.rgb(255, 200, 110), String.format(java.util.Locale.US, "Sun · %.0f° below the horizon", -sun.alt), l2, lim, placed))
+            if (!ghost(cv, px(sun.az, sun.alt), py(sun.alt), 40 * s, Color.rgb(255, 200, 110), String.format(java.util.Locale.US, "Sun · %.0f° below", -sun.alt), l2, lim, placed))
                 missed.add(new Object[]{"Sun", sun.alt, sun.az});
         }
         if (moon.alt < -0.8) {
             double[] ev = PanoSky.events("Moon", ms, lat, lon);
             String l2 = ev[0] > 0 ? "rises " + PanoSky.hm((long) ev[0], ms) + " · " + Math.round(moon.illum * 100) + "% lit" : "";
-            if (!ghost(cv, px(moon.az, moon.alt), py(moon.alt), 30 * s, Color.rgb(225, 225, 215), String.format(java.util.Locale.US, "Moon · %.0f° below the horizon", -moon.alt), l2, lim, placed))
+            if (!ghost(cv, px(moon.az, moon.alt), py(moon.alt), 30 * s, Color.rgb(225, 225, 215), String.format(java.util.Locale.US, "Moon · %.0f° below", -moon.alt), l2, lim, placed))
                 missed.add(new Object[]{"Moon", moon.alt, moon.az});
         }
         if (!full) return;
