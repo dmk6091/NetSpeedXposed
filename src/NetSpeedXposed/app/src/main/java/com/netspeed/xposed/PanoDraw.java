@@ -556,34 +556,30 @@ final class PanoDraw {
             }
             if (!drawn) missed.add(new Object[]{c[1], alt, az});
         }
-        // constellations that lie below the horizon
+        // constellations that lie just below the horizon (about to rise)
         if (cons) {
             for (PanoSky.Con c : PanoSky.CONS) {
-                float cx = 0, cy = 0; int n = 0; boolean any = false;
+                float cx = 0, cy = 0; int n = 0;
+                for (int si : c.stars) {
+                    if (sAlt[si] > -0.8 || sAlt[si] < -25) continue;
+                    cx += px(sAz[si], sAlt[si]); cy += py(sAlt[si]); n++;
+                }
+                if (n < 2 || n < c.stars.length) continue;
+                cx /= n; cy /= n;
+                if (cx < 40 * s || cx > W - 40 * s || cy < yh || cy + 80 * s > lim) continue;
+                RectF r = new RectF(cx - 200 * s, cy + 20 * s, cx + 200 * s, cy + 52 * s);
+                if (hits(placed, r)) continue;
+                placed.add(r);
                 dash.setColor(Color.argb(120, 150, 175, 255)); dash.setStrokeWidth(2f * s);
                 dash.setPathEffect(new DashPathEffect(new float[]{8 * s, 7 * s}, 0));
-                for (int[] sg : c.seg) {
-                    if (sAlt[sg[0]] > -0.8 || sAlt[sg[1]] > -0.8 || sAlt[sg[0]] < -40 || sAlt[sg[1]] < -40) continue;
-                    float x1 = px(sAz[sg[0]], sAlt[sg[0]]), y1 = py(sAlt[sg[0]]), x2 = px(sAz[sg[1]], sAlt[sg[1]]), y2 = py(sAlt[sg[1]]);
-                    if (Math.min(y1, y2) > lim || Math.max(y1, y2) < yh || (x1 < 0 && x2 < 0) || (x1 > W && x2 > W)) continue;
-                    cv.drawLine(x1, y1, x2, y2, dash);
-                    any = true;
-                }
-                if (!any) continue;
+                for (int[] sg : c.seg) cv.drawLine(px(sAz[sg[0]], sAlt[sg[0]]), py(sAlt[sg[0]]), px(sAz[sg[1]], sAlt[sg[1]]), py(sAlt[sg[1]]), dash);
                 for (int si : c.stars) {
-                    if (sAlt[si] > -0.8) continue;
-                    float x = px(sAz[si], sAlt[si]), y = py(sAlt[si]);
-                    cx += x; cy += y; n++;
                     p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(200, 170, 190, 255));
-                    cv.drawCircle(x, y, 5 * s, p);
+                    cv.drawCircle(px(sAz[si], sAlt[si]), py(sAlt[si]), 5 * s, p);
                     p.setStyle(Paint.Style.FILL);
                 }
-                if (n > 0 && cy / n + 80 * s < lim) {
-                    double[] ev = PanoSky.events("S" + c.stars[0], ms, lat, lon);
-                    String t = c.name + " · below" + (ev[0] > 0 ? " · rises " + PanoSky.hm((long) ev[0], ms) : "");
-                    RectF r = new RectF(cx / n - 200 * s, cy / n + 20 * s, cx / n + 200 * s, cy / n + 52 * s);
-                    if (!hits(placed, r)) { placed.add(r); text(cv, t, cx / n, cy / n + 44 * s, 20 * s, false, Color.rgb(170, 190, 255), Paint.Align.CENTER, 0); }
-                }
+                double[] ev = PanoSky.events("S" + c.stars[0], ms, lat, lon);
+                text(cv, c.name + " · below" + (ev[0] > 0 ? " · rises " + PanoSky.hm((long) ev[0], ms) : ""), cx, cy + 44 * s, 20 * s, false, Color.rgb(170, 190, 255), Paint.Align.CENTER, 0);
             }
         }
         if (towns) townNames(cv, yh, lim, placed);
