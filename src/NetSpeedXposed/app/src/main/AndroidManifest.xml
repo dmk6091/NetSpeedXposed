@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
+
     <application
         android:label="Field Atlas"
         android:icon="@mipmap/ic_launcher"
@@ -49,6 +51,19 @@
         </activity>
 
         <activity android:name=".MapActivity" android:label="Field Atlas map" android:exported="false" />
+        <activity android:name=".PanoActivity" android:label="Peaks 360" android:exported="false"
+            android:screenOrientation="portrait" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <service
+            android:name=".PanoWallpaper"
+            android:label="Field Atlas 360"
+            android:exported="true"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/pano_wallpaper" />
+        </service>
 
         <service
             android:name=".WallpaperNowJob"

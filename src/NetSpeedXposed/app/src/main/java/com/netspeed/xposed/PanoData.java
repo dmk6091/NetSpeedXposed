@@ -1,0 +1,257 @@
+package com.netspeed.xposed;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Everything the 360 degree view needs for one place: the real skyline all round (from elevation tiles, three
+ * distance bands so far ridges can be pale and hazy), the named peaks that are really visible with their direction
+ * and height angle, and the glow of the towns. Built once per place (about 15 s the first time) and saved.
+ */
+final class PanoData {
+    static final int N = 720;                       // 0.5 degree steps all round
+    static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
+    static final int VER = 3;
+
+    static final class Pk {
+        String name;
+        double lat, lon, km, az, ang;               // ang = real height angle above the viewer's horizon, degrees
+        int ele;
+    }
+
+    double lat, lon;
+    float obsEle = 560f;
+    final float[][] hz = new float[BANDS][N];
+    final List<Pk> peaks = new ArrayList<>();
+    final List<double[]> glow = new ArrayList<>();  // {azimuth, strength, km}
+
+    /** The place the data was built for, kept in memory while the process lives. */
+    static volatile PanoData cur;
+
+    private float[] el;
+    private int tx0, ty0, mw, mh, zz;
+
+    /** Angle (deg) of the ridge in band b at azimuth (deg), interpolated. */
+    float hzAt(int b, double az) {
+        double p = (((az % 360) + 360) % 360) * 2.0;
+        int i = (int) p;
+        double f = p - i;
+        float a = hz[b][i % N], c = hz[b][(i + 1) % N];
+        return (float) (a + (c - a) * f);
+    }
+
+    // ------------------------------------------------------------------ build / cache
+
+    /** Loads from the saved copy when it is for this place (within 1.5 km, under 30 days), else builds it. Worker thread only. */
+    static PanoData load(Context c, double lat, double lon) throws Exception {
+        PanoData m = cur;
+        if (m != null && dist(m.lat, m.lon, lat, lon) < 1.5) return m;
+        TerrainMaker.cacheDir = c.getCacheDir();
+        File f = new File(c.getFilesDir(), "pano.bin");
+        PanoData d = read(f);
+        if (d != null && dist(d.lat, d.lon, lat, lon) < 1.5 && System.currentTimeMillis() - f.lastModified() < 30L * 86400000L) {
+            cur = d;
+            return d;
+        }
+        d = build(c, lat, lon);
+        write(f, d);
+        cur = d;
+        return d;
+    }
+
+    private static double dist(double la1, double lo1, double la2, double lo2) {
+        double dy = (la2 - la1) * 111.2, dx = (lo2 - lo1) * 111.2 * Math.cos(Math.toRadians((la1 + la2) / 2));
+        return Math.hypot(dx, dy);
+    }
+
+    private static double merc(double lat) {
+        double r = Math.toRadians(lat);
+        return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2;
+    }
+
+    /** Ground height (m) from the downloaded tiles, NaN outside them. */
+    private float elev(double la, double lo) {
+        int n = 1 << zz;
+        double px = ((lo + 180) / 360 * n - tx0) * 256, py = (merc(la) * n - ty0) * 256;
+        if (px < 0 || py < 0 || px >= mw - 1 || py >= mh - 1) return Float.NaN;
+        int x = (int) px, y = (int) py;
+        double fx = px - x, fy = py - y;
+        float a = el[y * mw + x], b = el[y * mw + x + 1], c = el[(y + 1) * mw + x], d = el[(y + 1) * mw + x + 1];
+        if (Float.isNaN(a) || Float.isNaN(b) || Float.isNaN(c) || Float.isNaN(d)) return Float.NaN;
+        return (float) ((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy);
+    }
+
+    private static PanoData build(Context c, double lat, double lon) throws Exception {
+        final PanoData d = new PanoData();
+        d.lat = lat; d.lon = lon;
+        final int z = 10;
+        d.zz = z;
+        int n = 1 << z;
+        double tileKm = 40075.017 * Math.cos(Math.toRadians(lat)) / n;
+        double r = 66.0 / tileKm;
+        double cx = (lon + 180) / 360 * n, cy = merc(lat) * n;
+        d.tx0 = (int) Math.floor(cx - r);
+        d.ty0 = (int) Math.floor(cy - r);
+        int tx1 = (int) Math.floor(cx + r), ty1 = (int) Math.floor(cy + r);
+        int tw = tx1 - d.tx0 + 1, th = ty1 - d.ty0 + 1;
+        d.mw = tw * 256; d.mh = th * 256;
+        d.el = new float[d.mw * d.mh];
+        java.util.Arrays.fill(d.el, Float.NaN);
+        final List<int[]> need = new ArrayList<>();
+        for (int ty = d.ty0; ty <= ty1; ty++) for (int tx = d.tx0; tx <= tx1; tx++) need.add(new int[]{tx, ty});
+        final AtomicInteger next = new AtomicInteger(), ok = new AtomicInteger();
+        Thread[] ths = new Thread[4];
+        for (int t = 0; t < ths.length; t++) {
+            ths[t] = new Thread(() -> {
+                int i;
+                int[] pix = new int[65536];
+                while ((i = next.getAndIncrement()) < need.size()) {
+                    int[] q = need.get(i);
+                    int xx = ((q[0] % n) + n) % n;
+                    byte[] a = TerrainMaker.get("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + xx + "/" + q[1] + ".png", 3);
+                    Bitmap bm = a == null ? null : BitmapFactory.decodeByteArray(a, 0, a.length);
+                    if (bm == null || bm.getWidth() != 256 || bm.getHeight() != 256) continue;
+                    ok.incrementAndGet();
+                    bm.getPixels(pix, 0, 256, 0, 0, 256, 256);
+                    bm.recycle();
+                    int ox = (q[0] - d.tx0) * 256, oy = (q[1] - d.ty0) * 256;
+                    for (int v = 0; v < 256; v++) for (int u = 0; u < 256; u++) {
+                        int p = pix[v * 256 + u];
+                        d.el[(oy + v) * d.mw + ox + u] = ((p >> 16) & 255) * 256f + ((p >> 8) & 255) + (p & 255) / 256f - 32768f;
+                    }
+                }
+            });
+            ths[t].start();
+        }
+        for (Thread t : ths) t.join();
+        if (ok.get() < need.size() * 0.75) throw new java.io.IOException("elevation tiles busy (" + ok.get() + " of " + need.size() + ")");
+
+        float h0 = d.elev(lat, lon);
+        if (Float.isNaN(h0)) h0 = 560f;
+        d.obsEle = h0;
+        final double eye = h0 + 1.6, REFF = 7323000.0;
+        double cl = Math.cos(Math.toRadians(lat));
+        for (int i = 0; i < N; i++) {
+            double az = Math.toRadians(i * 0.5), sa = Math.sin(az), ca = Math.cos(az);
+            for (int b = 0; b < BANDS; b++) d.hz[b][i] = -4f;
+            double km = 0.25;
+            while (km <= 60.0) {
+                float h = d.elev(lat + km * ca / 111.2, lon + km * sa / (111.2 * cl));
+                if (!Float.isNaN(h)) {
+                    double dm = km * 1000, ang = Math.toDegrees(Math.atan2(h - eye - dm * dm / (2 * REFF), dm));
+                    int b = km < 6 ? 0 : km < 20 ? 1 : 2;
+                    if (ang > d.hz[b][i]) d.hz[b][i] = (float) ang;
+                }
+                km += km < 6 ? 0.1 : km < 20 ? 0.2 : 0.4;
+            }
+        }
+        d.loadPeaks(c, lat, lon, eye, REFF);
+        // glow of the towns: big ones strong, small ones faint
+        String[] big = {"Pune", "Pimpri-Chinchwad", "Mumbai", "Thane", "Panvel", "Nashik", "Hadapsar", "Kolhapur", "Satara"};
+        for (Object[] ct : RegionNames.CITIES) {
+            double la = (Double) ct[1], lo = (Double) ct[2];
+            double km = dist(lat, lon, la, lo);
+            if (km < 3.5 || km > 80) continue;
+            double az = Math.toDegrees(Math.atan2((lo - lon) * cl, la - lat));
+            if (az < 0) az += 360;
+            boolean b = false;
+            for (String s : big) if (s.equals(ct[0])) b = true;
+            d.glow.add(new double[]{az, (b ? 1.0 : 0.3) / (1 + km / 18.0), km});
+        }
+        return d;
+    }
+
+    private void loadPeaks(Context c, double lat, double lon, double eye, double REFF) {
+        List<Pk> all = new ArrayList<>();
+        try {
+            double dLat = 66 / 110.57, dLon = 66 / (111.32 * Math.cos(Math.toRadians(lat)));
+            String bb = String.format(Locale.US, "(%.4f,%.4f,%.4f,%.4f)", lat - dLat, lon - dLon, lat + dLat, lon + dLon);
+            String js = TerrainMaker.overpass("[out:json][timeout:40];node[\"natural\"=\"peak\"][\"name\"]" + bb + ";out tags center 400;");
+            if (js != null) {
+                org.json.JSONArray els = new org.json.JSONObject(js).getJSONArray("elements");
+                for (int i = 0; i < els.length(); i++) {
+                    org.json.JSONObject e = els.getJSONObject(i), tg = e.optJSONObject("tags");
+                    if (tg == null || !e.has("lat")) continue;
+                    String nm = tg.optString("name:en", tg.optString("name", ""));
+                    if (nm.isEmpty() || !nm.matches("[\\p{IsLatin}\\p{N}\\p{P}\\p{Zs}]+")) continue;
+                    Pk p = new Pk();
+                    p.name = nm; p.lat = e.getDouble("lat"); p.lon = e.getDouble("lon");
+                    String ev = tg.optString("ele", "").replaceAll("[^0-9.]", "");
+                    try { p.ele = ev.isEmpty() ? 0 : (int) Math.round(Double.parseDouble(ev)); } catch (Throwable t) { p.ele = 0; }
+                    all.add(p);
+                }
+            }
+        } catch (Throwable ignored) { }
+        for (Object[] k : RegionNames.PEAKS) {
+            Pk p = new Pk();
+            p.name = (String) k[0]; p.lat = (Double) k[1]; p.lon = (Double) k[2]; p.ele = (Integer) k[3];
+            boolean dup = false;
+            for (Pk o : all) if (dist(o.lat, o.lon, p.lat, p.lon) < 2.0 || o.name.equalsIgnoreCase(p.name)) { dup = true; break; }
+            if (!dup) all.add(p);
+        }
+        double cl = Math.cos(Math.toRadians(lat));
+        for (Pk p : all) {
+            p.km = dist(lat, lon, p.lat, p.lon);
+            if (p.km < 0.4 || p.km > 62) continue;
+            float de = elev(p.lat, p.lon);
+            if (p.ele <= 0) { if (Float.isNaN(de)) continue; p.ele = Math.round(de); }
+            double az = Math.toDegrees(Math.atan2((p.lon - lon) * cl, p.lat - lat));
+            p.az = az < 0 ? az + 360 : az;
+            double dm = p.km * 1000;
+            p.ang = Math.toDegrees(Math.atan2(p.ele - eye - dm * dm / (2 * REFF), dm));
+            // hidden behind nearer ground? march along the same line, stopping a little short of the peak
+            double sa = Math.sin(Math.toRadians(p.az)), ca = Math.cos(Math.toRadians(p.az));
+            boolean hidden = false;
+            for (double km = 0.3; km < p.km - 0.7; km += 0.15) {
+                float h = elev(lat + km * ca / 111.2, lon + km * sa / (111.2 * cl));
+                if (Float.isNaN(h)) continue;
+                double dd = km * 1000, a = Math.toDegrees(Math.atan2(h - eye - dd * dd / (2 * REFF), dd));
+                if (a > p.ang + 0.1) { hidden = true; break; }
+            }
+            if (!hidden && p.ang > -0.5) peaks.add(p);
+        }
+        peaks.sort((a, b) -> Double.compare(b.ang + b.ele / 4000.0, a.ang + a.ele / 4000.0));
+        while (peaks.size() > 70) peaks.remove(peaks.size() - 1);
+    }
+
+    // ------------------------------------------------------------------ save / read
+
+    private static void write(File f, PanoData d) {
+        try (DataOutputStream o = new DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(f)))) {
+            o.writeInt(VER); o.writeDouble(d.lat); o.writeDouble(d.lon); o.writeFloat(d.obsEle);
+            for (int b = 0; b < BANDS; b++) for (int i = 0; i < N; i++) o.writeFloat(d.hz[b][i]);
+            o.writeInt(d.peaks.size());
+            for (Pk p : d.peaks) { o.writeUTF(p.name); o.writeDouble(p.lat); o.writeDouble(p.lon); o.writeDouble(p.km); o.writeDouble(p.az); o.writeDouble(p.ang); o.writeInt(p.ele); }
+            o.writeInt(d.glow.size());
+            for (double[] g : d.glow) { o.writeDouble(g[0]); o.writeDouble(g[1]); o.writeDouble(g[2]); }
+        } catch (Throwable ignored) { }
+    }
+
+    private static PanoData read(File f) {
+        if (!f.exists()) return null;
+        try (DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f)))) {
+            if (in.readInt() != VER) return null;
+            PanoData d = new PanoData();
+            d.lat = in.readDouble(); d.lon = in.readDouble(); d.obsEle = in.readFloat();
+            for (int b = 0; b < BANDS; b++) for (int i = 0; i < N; i++) d.hz[b][i] = in.readFloat();
+            int np = in.readInt();
+            for (int i = 0; i < np; i++) {
+                Pk p = new Pk();
+                p.name = in.readUTF(); p.lat = in.readDouble(); p.lon = in.readDouble(); p.km = in.readDouble(); p.az = in.readDouble(); p.ang = in.readDouble(); p.ele = in.readInt();
+                d.peaks.add(p);
+            }
+            int ng = in.readInt();
+            for (int i = 0; i < ng; i++) d.glow.add(new double[]{in.readDouble(), in.readDouble(), in.readDouble()});
+            return d;
+        } catch (Throwable t) { return null; }
+    }
+}

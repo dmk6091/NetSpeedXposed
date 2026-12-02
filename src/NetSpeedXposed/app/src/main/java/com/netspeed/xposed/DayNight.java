@@ -159,7 +159,7 @@ public class DayNight extends JobService {
             android.location.Location.distanceBetween(p[0], p[1], HOME_LAT, HOME_LON, d);
             boolean pic = d[0] < HOME_KM * 1000f;
             String kind = pic ? "pic" : "live";
-            boolean sky = sp.getInt("lockSky", 0) == 0;
+            boolean sky = sp.getInt("lockSky", 0) == 0 || sp.getInt("panoLock", 0) == 1;
             boolean moved = false;
             if (!pic && sp.contains("dnLat")) {
                 float[] m = new float[1];

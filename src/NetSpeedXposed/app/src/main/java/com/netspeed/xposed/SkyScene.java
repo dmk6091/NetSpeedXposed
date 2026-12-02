@@ -48,6 +48,34 @@ final class SkyScene {
 
     private static float ky() { return (HORIZON - 60f) / TOP_ALT; }
 
+    /** Fetches everything the lock screen cards show (weather, place, rock, satellites, skin type) into the statics. Worker thread. */
+    static void prepare(Context c, double lat, double lon) {
+        SharedPreferences sp = WallpaperMaker.sp(c);
+        try { String v = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_wx_now"); wxNow = v == null ? "" : v; } catch (Throwable ignored) { wxNow = ""; }
+        try { peakNow = nearbyPeak(c, lat, lon); } catch (Throwable t) { peakNow = null; }
+        try { String v = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_wx_more"); wxMore = v == null ? "" : v; } catch (Throwable ignored) { wxMore = ""; }
+        try { placeNow = PlaceInfo.lookup(c, sp, lat, lon); } catch (Throwable t) { placeNow = null; }
+        try { stationsNow = Sat.stationsNow(c, lat, lon, System.currentTimeMillis()); } catch (Throwable t) { stationsNow = new java.util.ArrayList<>(); }
+        try { rockNow = rockCached(c, sp, lat, lon); } catch (Throwable t) { rockNow = ""; }
+        try { skinType = Math.max(1, Math.min(6, SettingsProvider.prefs(c).getInt("uv_skin", 5))); } catch (Throwable ignored) { }
+    }
+
+    /** The cards alone on a transparent picture, for the 360 live wallpaper to lay over its moving view. */
+    static Bitmap cardsBitmap(int w, int h, double lat, double lon) {
+        long ms = System.currentTimeMillis();
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(bm);
+        cv.scale(w / VW, h / VH);
+        Astro.Pos sun = Astro.sun(ms, lat, lon);
+        Astro.Moon moon = Astro.moon(ms, lat, lon);
+        float day = (float) Math.max(0, Math.min(1, (sun.alt + 8) / 14.0));
+        drawInfo(cv, day, lat, lon, ms, sun, moon, SkyObjects.lst(ms, lon), parseWx());
+        return bm;
+    }
+
+    /** Cloud cover 0..1 from the last weather read, 0 when unknown. */
+    static float cloudNowFrac() { try { return cloudFrac(parseWx()); } catch (Throwable t) { return 0f; } }
+
     /** Draws and sets the night picture on the lock screen. Returns a short message. */
     static String applyLock(Context c, double lat, double lon) {
         try {
@@ -57,16 +85,11 @@ final class SkyScene {
                 w = r.width(); h = r.height();
             } catch (Throwable ignored) { }
             SharedPreferences sp = WallpaperMaker.sp(c);
-            try { String v = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_wx_now"); wxNow = v == null ? "" : v; } catch (Throwable ignored) { wxNow = ""; }
-            try { peakNow = nearbyPeak(c, lat, lon); } catch (Throwable t) { peakNow = null; }
-            try { String v = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_wx_more"); wxMore = v == null ? "" : v; } catch (Throwable ignored) { wxMore = ""; }
-            try { placeNow = PlaceInfo.lookup(c, sp, lat, lon); } catch (Throwable t) { placeNow = null; }
-            try { stationsNow = Sat.stationsNow(c, lat, lon, System.currentTimeMillis()); } catch (Throwable t) { stationsNow = new java.util.ArrayList<>(); }
-            try { rockNow = rockCached(c, sp, lat, lon); } catch (Throwable t) { rockNow = ""; }
-            try { skinType = Math.max(1, Math.min(6, SettingsProvider.prefs(c).getInt("uv_skin", 5))); } catch (Throwable ignored) { }
+            prepare(c, lat, lon);
+            sp.edit().putLong("skyAt", System.currentTimeMillis()).apply();
+            if (sp.getInt("panoLock", 0) == 1) return "360 lock screen: cards refreshed (the live wallpaper draws the view)";
             Object[] res = draw(w, h, lat, lon, System.currentTimeMillis(), AZ0);
             Bitmap b = (Bitmap) res[0];
-            sp.edit().putLong("skyAt", System.currentTimeMillis()).apply();
             DayNight.setHome(c, WallpaperManager.getInstance(c), b, WallpaperManager.FLAG_LOCK);
             b.recycle();
             return "live sky set on the lock screen";

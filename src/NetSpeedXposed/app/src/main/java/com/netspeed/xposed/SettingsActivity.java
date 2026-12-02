@@ -2073,6 +2073,17 @@ public class SettingsActivity extends Activity {
         if (wp.getBoolean("daynight", false)) DayNight.schedule(getApplicationContext(), true);
         LinearLayout c = infoCard("\uD83D\uDDFA\uFE0F", "Map and wallpaper", "your place on a map with rock, soil, faults and relief");
         c.addView(wpButton("Open live map", true, () -> startActivity(new android.content.Intent(this, MapActivity.class))));
+        c.addView(wpButton("Peaks 360\u00b0: turn the phone to look around", false, () -> startActivity(new android.content.Intent(this, PanoActivity.class))));
+        c.addView(wpButton("Use the 360\u00b0 live wallpaper (pick Lock screen)", false, () -> {
+            wp.edit().putInt("panoLock", 1).commit();
+            try {
+                android.content.Intent li = new android.content.Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+                li.putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, new android.content.ComponentName(this, PanoWallpaper.class));
+                startActivity(li);
+            } catch (Throwable t) {
+                android.widget.Toast.makeText(this, "Android would not open the live wallpaper chooser: " + t.getClass().getSimpleName(), android.widget.Toast.LENGTH_LONG).show();
+            }
+        }));
         TextView st = text("", 12, sub);
         st.setPadding(0, dp(8), 0, 0);
         Runnable show = () -> {
@@ -2154,6 +2165,7 @@ public class SettingsActivity extends Activity {
         wpChoice(opts, wp, "Map size", "zoom", 1, WallpaperMaker.ZOOM_NAMES);
         wpChoice(opts, wp, "Map style", "style", 0, WallpaperMaker.STYLES);
         wpChoice(opts, wp, "Put it on", "target", 0, WallpaperMaker.TARGETS);
+        wpChoice(opts, wp, "360\u00b0 live lock screen", "panoLock", 0, new String[]{"Off", "On: the view turns with the compass (choose Lock screen in the Android chooser)"});
         wpChoice(opts, wp, "Lock screen", "lockSky", 0, new String[]{"Live sky: Sun by day, Moon, stars and planets by night, over a mountain", "Same map as the home screen"});
         wpChoice(opts, wp, "Names on the map", "names", 0, new String[]{"Show peaks, dams, lakes, wetlands, faults", "Hide"});
         wpChoice(opts, wp, "Faults", "faults", 0, new String[]{"Show the fault lines", "Hide"});
