@@ -776,7 +776,33 @@ final class SkyScene {
             if ((t + " \u00b7 " + era).length() <= 54) t = t + " \u00b7 " + era;
             else b = b.isEmpty() ? era : era + " \u00b7 " + b;
         }
-        return new String[]{t, b};
+        String[] st = rockStory(lith, age);
+        return st == null ? new String[]{t, b} : new String[]{t, b, st[0], st[1], st[2]};
+    }
+
+    /** Then / Now / Fact lines for common rock types; null when not sure (the card stays plain). */
+    private static String[] rockStory(String lith, String age) {
+        String l = lith.toLowerCase(java.util.Locale.ROOT);
+        double young = 0, old = 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)(?:\\s*\u2013\\s*(\\d+(?:\\.\\d+)?))?\\s*Ma").matcher(age == null ? "" : age);
+        if (m.find()) {
+            double a = Double.parseDouble(m.group(1)), b = m.group(2) == null ? a : Double.parseDouble(m.group(2));
+            young = Math.min(a, b); old = Math.max(a, b);
+        }
+        boolean deccan = l.contains("basalt") && young <= 70 && old >= 60;
+        boolean veryOld = old >= 2500;
+        if (deccan) return new String[]{"India crossed a volcanic hotspot as the dinosaurs died out", "Crumbles into black soil and holds water in its cracks", "This lava once covered more land than all of Maharashtra"};
+        if (l.contains("charnockite") || l.contains("granulite")) return new String[]{"Baked at over 700 \u00b0C deep inside the crust", "Very hard grey stone, the rock of the Nilgiris and Chennai hills", "Named after the tombstone of Kolkata's founder, Job Charnock"};
+        if (l.contains("granodiorite") || l.contains("granite")) return new String[]{"Magma cooled slowly deep underground, then the land above wore away", "Forms round boulder hills; good building stone, water in cracks", veryOld ? "This granite is older than any plant or animal on land" : "Granite hills like these are the roots of ancient mountains"};
+        if (l.contains("gneiss")) return new String[]{"Old rock squeezed and baked until it formed stripes", "Weathers into red sandy soil; hard stone for roads and walls", veryOld ? "Some gneiss in south India is over 3,000 million years old" : "Gneiss is among the oldest kinds of rock on Earth"};
+        if (l.contains("schist") || l.contains("phyllite")) return new String[]{"Mud and lava squeezed and heated into flaky layers", "Splits into sheets and weathers into thin soil", "Karnataka's gold mines, Kolar and Hutti, lie in schist belts"};
+        if (l.contains("quartzite")) return new String[]{"Sandstone baked and squeezed until the grains fused solid", "Stands as steep ridges because rain can hardly wear it", "It is hard enough to scratch glass"};
+        if (l.contains("sandstone")) return new String[]{"Old beaches, river beds or deserts, buried and cemented", "Soaks up rain like a sponge and stores groundwater", "Many old Indian temples and forts were cut from sandstone"};
+        if (l.contains("limestone") || l.contains("dolomite")) return new String[]{"Built from shells and tiny sea creatures on an old sea floor", "Rain slowly dissolves it, making caves and springs", "The cement in most buildings starts as limestone"};
+        if (l.contains("laterite")) return new String[]{"Monsoon rain washed out all but iron and aluminium", "Cut into blocks that harden in air; the red stone of Konkan homes", "Many old Konkan forts and temples are built of laterite"};
+        if (l.contains("alluvi") || l.contains("sediment")) return new String[]{"River floods spread silt and sand over thousands of years", "Flat, fertile ground with water close to the surface", "Rivers like the Ganga and Godavari built whole plains this way"};
+        if (l.contains("shale") || l.contains("mudstone") || l.contains("siltstone")) return new String[]{"Fine mud settled in still water and was pressed flat", "Splits in thin sheets and weathers into clay", "Fossils are found most often in this kind of rock"};
+        return null;
     }
 
     private static final double[] PER_MA = {2.6, 23, 66, 145, 201, 252, 299, 359, 419, 444, 485, 539, 1000, 1600, 2500, 1e9};
@@ -1016,6 +1042,39 @@ final class SkyScene {
         }
     }
 
+    /** The tall rock card: name, plain words and age, then Then / Now / Fact lines. */
+    private static void drawRockCard(Canvas cv, float x, float y, float w, float h, String[] rk) {
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(Color.argb(125, 8, 14, 30)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
+        bg.setStyle(Paint.Style.STROKE); bg.setStrokeWidth(1.6f); bg.setColor(Color.argb(80, 255, 255, 255)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG); dot.setColor(0xFFB08460);
+        cv.drawCircle(x + 26, y + 26, 9, dot);
+        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t.setColor(Color.WHITE); t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); t.setTextSize(22);
+        fit(t, rk[0], w - 62, 11);
+        cv.drawText(rk[0], x + 46, y + 32, t);
+        String[] lab = {"", "Then  ", "Now  ", "Fact  "};
+        int[] lc = {0, 0xFFB8B8D0, 0xFFB8B8D0, 0xFFF0C88C};
+        float yy = y + 64;
+        for (int i = 1; i < rk.length; i++) {
+            String body = rk[i];
+            if (body == null || body.isEmpty()) continue;
+            int li = i - 1;                           // rk[1] is the plain-words line
+            Paint a = new Paint(Paint.ANTI_ALIAS_FLAG);
+            a.setTextSize(18);
+            float lx = x + 46;
+            if (li >= 1) {
+                a.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); a.setColor(lc[li]);
+                cv.drawText(lab[li], lx, yy, a);
+                lx += a.measureText(lab[li]);
+            }
+            a.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); a.setColor(li == 3 ? Color.rgb(246, 222, 184) : Color.rgb(212, 222, 244));
+            fit(a, body, x + w - 16 - lx, 11);
+            cv.drawText(body, lx, yy, a);
+            yy += 27;
+        }
+    }
+
     private static void drawInfo(Canvas cv, float day, double lat, double lon, long ms, Astro.Pos sun, Astro.Moon moon, double lst, int[] wx) {
         final double la = lat, lo = lon;
         Alt sunF = t -> Astro.sun(t, la, lo).alt;
@@ -1070,13 +1129,17 @@ final class SkyScene {
 
         // layout, built upwards from the bottom so nothing runs under the system's charging line
         float placeY = 1604f, chipH = 76f, row = 84f;
+        String[] rk = rockCard(rockNow);
+        boolean rich = rk != null && rk.length > 2 && !(isDay && !Float.isNaN(uv) && uv >= 1f);
+        int rockLines = rich ? 1 + 3 : 1;
+        float rockH = rich ? 46f + 27f * rockLines : chipH;
+        if (rich) placeY += 50f;
         PlaceInfo.Info pi = placeNow;
         boolean hasPlace = pi != null && !pi.where().isEmpty();
         float bottom = hasPlace ? placeY : placeY + chipH;
         boolean hasUv = isDay && !Float.isNaN(uv) && uv >= 1f;
-        String[] rk = rockCard(rockNow);
         boolean hasRock = rk != null && !hasUv;      // when the UV card is up it keeps the room
-        float rockY = bottom - row;
+        float rockY = bottom - rockH - 8;
         float uvY = (hasPlace ? placeY : placeY + chipH) - row - 8;
         float endY = (hasUv ? uvY : hasRock ? rockY : bottom) - 8;
         int rows = (ch.size() + 1) / 2;
@@ -1096,7 +1159,10 @@ final class SkyScene {
             String a = lv == 0 ? String.format(java.util.Locale.US, "UV %.0f · LOW", uv) : String.format(java.util.Locale.US, "UV %.0f · %s · tans in ~%d min", uv, nm[lv], tan);
             drawChip(cv, 150, uvY, 780, chipH + 8, a, adv[lv], cl[lv]);
         }
-        if (hasRock) drawChip(cv, 150, rockY, 780, chipH, rk[0], rk[1], 0xFFB08460);
+        if (hasRock) {
+            if (rich) drawRockCard(cv, 150, rockY, 780, rockH, rk);
+            else drawChip(cv, 150, rockY, 780, chipH, rk[0], rk[1], 0xFFB08460);
+        }
         if (hasPlace) drawChip(cv, 150, placeY, 780, chipH, pi.where(), pi.ground(), 0xFF78B45A);
     }
 }
