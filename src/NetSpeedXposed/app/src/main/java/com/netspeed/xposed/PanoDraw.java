@@ -552,7 +552,7 @@ final class PanoDraw {
                 2f * Color.red(tint) / 255f, 0, 0, 0, Color.red(mid) - Color.red(tint),
                 0, 2f * Color.green(tint) / 255f, 0, 0, Color.green(mid) - Color.green(tint),
                 0, 0, 2f * Color.blue(tint) / 255f, 0, Color.blue(mid) - Color.blue(tint),
-                0, 0, 0, 0.62f - 0.04f * lt, 0};
+                0, 0, 0, 0.85f - 0.05f * lt, 0};
         Paint mp = new Paint(Paint.FILTER_BITMAP_FLAG);
         mp.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(cmv)));
         cv.save();
@@ -566,22 +566,14 @@ final class PanoDraw {
         p.setShader(null);
         // grid: distance arcs and bearing lines
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1.2f, 1.8f * s));
-        for (int km : new int[]{5, 10, 20, 30}) {
+        for (int km : new int[]{10, 20}) {
             Path pa = new Path();
             boolean first = true;
             for (double az = heading - 48; az <= heading + 48; az += 2) {
                 float[] q = gpAz(az, km);
                 if (first) { pa.moveTo(q[0], q[1]); first = false; } else pa.lineTo(q[0], q[1]);
             }
-            p.setColor(Color.argb(lt > 0.5f ? 80 : 62, 255, 255, 255));
-            cv.drawPath(pa, p);
-        }
-        p.setStrokeWidth(Math.max(1f, 1.2f * s)); p.setColor(Color.argb(38, 255, 255, 255));
-        for (int az = ((int) heading / 15) * 15 - 45; az <= heading + 45; az += 15) {
-            Path pa = new Path();
-            float[] q0 = gpAz(az, 2.5);
-            pa.moveTo(q0[0], q0[1]);
-            for (double km : new double[]{5, 10, 20, 30, 40}) { float[] q = gpAz(az, km); pa.lineTo(q[0], q[1]); }
+            p.setColor(Color.argb(lt > 0.5f ? 56 : 44, 255, 255, 255));
             cv.drawPath(pa, p);
         }
         p.setStyle(Paint.Style.FILL);
@@ -592,48 +584,62 @@ final class PanoDraw {
     private void groundPlaces(Canvas cv, float yh, float lt) {
         List<Object[]> all = new ArrayList<>();                  // {name, az, km, kind}
         for (Object[] t : townList()) all.add(new Object[]{t[0], t[1], t[2], ((String) t[0]).toLowerCase(java.util.Locale.ROOT).contains("dam") ? 'd' : 't'});
-        for (PanoData.Pk k : d.peaks) if (k.km <= 36) all.add(new Object[]{k.name, k.az, k.km, 'p'});
+        double la0 = d.lat, lo0 = d.lon, cl0 = Math.cos(Math.toRadians(la0));
+        for (Object[] f : d.feats) {
+            double dy = ((Double) f[1] - la0) * 111.2, dx = ((Double) f[2] - lo0) * 111.2 * cl0, km = Math.hypot(dx, dy);
+            if (km < 1.5 || km > 38) continue;
+            double az = Math.toDegrees(Math.atan2(dx, dy));
+            all.add(new Object[]{f[0], az < 0 ? az + 360 : az, km, f[3]});
+        }
         all.sort((a, b) -> Double.compare((Double) a[2], (Double) b[2]));
         List<Object[]> vis = new ArrayList<>();                  // {name, az, km, kind, x, y}
         for (Object[] o : all) {
             float[] q = gpAz((Double) o[1], (Double) o[2]);
             if (q[2] < -1 || q[0] < 60 * s || q[0] > W - 60 * s || q[1] < yh + 10 * s || q[1] > H * 0.80f) continue;
+            int same = 0;
+            for (Object[] v2 : vis) if (v2[3].equals(o[3])) same++;
+            if (same >= 2) continue;                       // a mix of kinds, not four of the same
+            boolean near = false;
+            for (Object[] v2 : vis) if (Math.abs((Float) v2[4] - q[0]) < 90 * s) near = true;
+            if (near) continue;
             vis.add(new Object[]{o[0], o[1], o[2], o[3], q[0], q[1]});
             if (vis.size() >= 4) break;
         }
         if (vis.isEmpty()) return;
         vis.sort((a, b) -> Float.compare((Float) a[4], (Float) b[4]));
         int n = vis.size();
-        float ly = H * 0.853f;
-        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); p.setTextSize(27 * s);
+        float ly = H * 0.8435f;
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); p.setTextSize(24 * s);
         float maxW = 0;
         for (Object[] o : vis) maxW = Math.max(maxW, p.measureText((String) o[0]));
-        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(21 * s);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(18 * s);
         for (Object[] o : vis) maxW = Math.max(maxW, p.measureText(String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1]))));
         float cw = maxW + 36 * s, x0 = 0.5f * cw + 30 * s, x1 = W - 0.5f * cw - 30 * s;
         for (int i = 0; i < n; i++) {
             Object[] o = vis.get(i);
             char kind = (Character) o[3];
-            int col = kind == 'p' ? Color.rgb(255, 170, 90) : kind == 'd' ? Color.rgb(120, 170, 255) : Color.rgb(255, 214, 150);
+            int col = kind == 'd' ? Color.rgb(120, 170, 255) : kind == 'w' ? Color.rgb(120, 220, 140) : kind == 'l' ? Color.rgb(110, 220, 235)
+                    : kind == 'r' ? Color.rgb(90, 160, 255) : kind == 'f' ? Color.rgb(170, 235, 255) : kind == 's' ? Color.rgb(255, 170, 90) : Color.rgb(255, 214, 150);
             float x = (Float) o[4], y = (Float) o[5];
             float lx = n == 1 ? W / 2f : x0 + (x1 - x0) * i / (n - 1f);
             if (n > 1 && (x1 - x0) / (n - 1f) < cw) lx = x0 + (x1 - x0) * i / (n - 1f);
             // pin on the ground
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col)));
             cv.drawOval(new RectF(x - 18 * s, y - 7 * s, x + 18 * s, y + 7 * s), p);
-            p.setColor(Color.argb(80, Color.red(col), Color.green(col), Color.blue(col)));
+            p.setColor(Color.argb(46, Color.red(col), Color.green(col), Color.blue(col)));
             cv.drawLine(x, y + 8 * s, lx, ly - 6 * s, p);
             p.setStyle(Paint.Style.FILL); p.setColor(col);
-            if (kind == 'p') { Path tri = new Path(); tri.moveTo(x, y - 30 * s); tri.lineTo(x - 12 * s, y); tri.lineTo(x + 12 * s, y); tri.close(); cv.drawPath(tri, p); }
+            if (kind == 's') { Path tri = new Path(); tri.moveTo(x, y); tri.lineTo(x - 12 * s, y - 24 * s); tri.lineTo(x + 12 * s, y - 24 * s); tri.close(); cv.drawPath(tri, p); }
+            else if (kind == 'w' || kind == 'l' || kind == 'r' || kind == 'f') { cv.drawOval(new RectF(x - 16 * s, y - 14 * s, x + 16 * s, y), p); }
             else if (kind == 'd') cv.drawRect(x - 9 * s, y - 9 * s, x + 9 * s, y + 9 * s, p);
             else cv.drawCircle(x, y - 8 * s, 8 * s, p);
             // hanging card
-            RectF r = new RectF(lx - cw / 2, ly, lx + cw / 2, ly + 74 * s);
+            RectF r = new RectF(lx - cw / 2, ly, lx + cw / 2, ly + 60 * s);
             p.setColor(Color.argb(lt > 0.5f ? 150 : 175, 8, 14, 30)); cv.drawRoundRect(r, 18 * s, 18 * s, p);
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col))); cv.drawRoundRect(r, 18 * s, 18 * s, p);
             p.setStyle(Paint.Style.FILL);
-            text(cv, (String) o[0], lx, ly + 33 * s, 27 * s, true, Color.WHITE, Paint.Align.CENTER, 0);
-            text(cv, String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1])), lx, ly + 62 * s, 21 * s, false, Color.rgb(215, 224, 245), Paint.Align.CENTER, 0);
+            text(cv, (String) o[0], lx, ly + 27 * s, 24 * s, true, Color.WHITE, Paint.Align.CENTER, 0);
+            text(cv, String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1])), lx, ly + 51 * s, 18 * s, false, Color.rgb(215, 224, 245), Paint.Align.CENTER, 0);
         }
     }
 

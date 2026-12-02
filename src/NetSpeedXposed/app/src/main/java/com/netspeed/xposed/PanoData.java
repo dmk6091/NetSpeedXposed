@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 5;
+    static final int VER = 6;
     static final int RN = 192;                      // the ground picture: RN x RN cells
     static final float REL_KM = 24f;                // ... covering this far in each direction
 
@@ -36,6 +36,7 @@ final class PanoData {
     final List<Pk> peaks = new ArrayList<>();
     final List<double[]> glow = new ArrayList<>();  // {azimuth, strength, km}
     byte[] relShade, relH;                           // shaded relief of the land around you (north up), for the lock screen ground
+    final List<Object[]> feats = new ArrayList<>();   // {name, lat, lon, kind} wetlands 'w', lakes 'l', rivers 'r', waterfalls 'f', passes 's'
     boolean osmOk;                                   // false when the named-peak download failed; the data is rebuilt later
 
     /** The place the data was built for, kept in memory while the process lives. */
@@ -161,6 +162,7 @@ final class PanoData {
         }
         d.buildRelief(lat, lon);
         d.loadPeaks(c, lat, lon, eye, REFF);
+        d.loadFeats(lat, lon);
         // glow of the towns: big ones strong, small ones faint
         String[] big = {"Pune", "Pimpri-Chinchwad", "Mumbai", "Thane", "Panvel", "Nashik", "Hadapsar", "Kolhapur", "Satara"};
         for (Object[] ct : RegionNames.CITIES) {
@@ -198,7 +200,7 @@ final class PanoData {
                 double sx = (h[i + 1] - h[i - 1]) / (2 * cm) * 3.0, sy = (h[i - n] - h[i + n]) / (2 * cm) * 3.0;
                 double nm = Math.sqrt(sx * sx + sy * sy + 1);
                 double dot = (0.485 * sx - 0.485 * sy + 0.728) / nm;
-                sh = Math.max(0, Math.min(1, 0.5 + (dot - 0.728) * 2.2));
+                sh = Math.max(0, Math.min(1, 0.5 + (dot - 0.728) * 3.6));
             }
             relShade[i] = (byte) Math.round(sh * 255);
             relH[i] = (byte) Math.round((h[i] - mn) / Math.max(1f, mx - mn) * 255);
@@ -220,6 +222,41 @@ final class PanoData {
             for (Pk o : all) if (o.name.equalsIgnoreCase(p.name) && dist(o.lat, o.lon, p.lat, p.lon) < 1.0) { dup = true; break; }
             if (!dup) all.add(p);
         }
+    }
+
+    /** Named wetlands, lakes, rivers, waterfalls and passes within about 40 km, for the lock screen ground. */
+    private void loadFeats(double lat, double lon) {
+        try {
+            double dLat = 40 / 110.57, dLon = 40 / (111.32 * Math.cos(Math.toRadians(lat)));
+            String bb = String.format(Locale.US, "(%.4f,%.4f,%.4f,%.4f)", lat - dLat, lon - dLon, lat + dLat, lon + dLon);
+            String q = "[out:json][timeout:40];(nwr[\"natural\"=\"wetland\"][\"name\"]" + bb + ";nwr[\"natural\"=\"water\"][\"name\"]" + bb
+                    + ";way[\"waterway\"=\"river\"][\"name\"]" + bb + ";node[\"waterway\"=\"waterfall\"][\"name\"]" + bb
+                    + ";node[\"mountain_pass\"=\"yes\"][\"name\"]" + bb + ";node[\"natural\"=\"saddle\"][\"name\"]" + bb + ";);out tags center 300;";
+            String js = TerrainMaker.overpass(q);
+            if (js == null) return;
+            org.json.JSONArray a = new org.json.JSONObject(js).getJSONArray("elements");
+            double cl = Math.cos(Math.toRadians(lat));
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject e = a.getJSONObject(i), tg = e.optJSONObject("tags");
+                if (tg == null) continue;
+                String nm = tg.optString("name:en", tg.optString("name", "")).trim();
+                if (nm.isEmpty()) continue;
+                double la, lo;
+                if (e.has("lat")) { la = e.getDouble("lat"); lo = e.getDouble("lon"); }
+                else if (e.has("center")) { la = e.getJSONObject("center").getDouble("lat"); lo = e.getJSONObject("center").getDouble("lon"); }
+                else continue;
+                char k;
+                if ("wetland".equals(tg.optString("natural"))) k = 'w';
+                else if ("river".equals(tg.optString("waterway"))) k = 'r';
+                else if ("waterfall".equals(tg.optString("waterway"))) k = 'f';
+                else if ("water".equals(tg.optString("natural"))) k = 'l';
+                else k = 's';
+                if (k == 'l' && nm.toLowerCase(Locale.ROOT).contains("dam")) continue;   // dams come from the dam list
+                boolean dup = false;
+                for (Object[] o : feats) if (((String) o[0]).equalsIgnoreCase(nm) && (Character) o[3] == k) { dup = true; break; }
+                if (!dup) feats.add(new Object[]{nm, la, lo, k});
+            }
+        } catch (Throwable ignored) { }
     }
 
     private void loadPeaks(Context c, double lat, double lon, double eye, double REFF) {
@@ -317,6 +354,8 @@ final class PanoData {
             for (double[] g : d.glow) { o.writeDouble(g[0]); o.writeDouble(g[1]); o.writeDouble(g[2]); }
             o.writeInt(d.relShade == null ? 0 : d.relShade.length);
             if (d.relShade != null) { o.write(d.relShade); o.write(d.relH); }
+            o.writeInt(d.feats.size());
+            for (Object[] f2 : d.feats) { o.writeUTF((String) f2[0]); o.writeDouble((Double) f2[1]); o.writeDouble((Double) f2[2]); o.writeChar((Character) f2[3]); }
         } catch (Throwable ignored) { }
     }
 
@@ -338,6 +377,8 @@ final class PanoData {
             for (int i = 0; i < ng; i++) d.glow.add(new double[]{in.readDouble(), in.readDouble(), in.readDouble()});
             int nr = in.readInt();
             if (nr == RN * RN) { d.relShade = new byte[nr]; d.relH = new byte[nr]; in.readFully(d.relShade); in.readFully(d.relH); }
+            int nf = in.readInt();
+            for (int i = 0; i < nf; i++) d.feats.add(new Object[]{in.readUTF(), in.readDouble(), in.readDouble(), in.readChar()});
             return d;
         } catch (Throwable t) { return null; }
     }
