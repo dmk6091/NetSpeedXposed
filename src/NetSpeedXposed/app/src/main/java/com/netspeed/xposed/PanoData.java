@@ -238,6 +238,40 @@ final class PanoData {
         while (peaks.size() > 70) peaks.remove(peaks.size() - 1);
     }
 
+    /** Ground heights (m) at n points along a bearing, 0..km from the viewer (NaN where a tile is missing). Worker thread only. */
+    static float[] profile(double lat, double lon, double az, double km, int n) {
+        float[] out = new float[n];
+        java.util.HashMap<Long, float[]> tiles = new java.util.HashMap<>();
+        int z = 10, nn = 1 << z;
+        double sa = Math.sin(Math.toRadians(az)), ca = Math.cos(Math.toRadians(az)), cl = Math.cos(Math.toRadians(lat));
+        for (int i = 0; i < n; i++) {
+            double dk = km * i / (n - 1.0);
+            double la = lat + dk * ca / 111.2, lo = lon + dk * sa / (111.2 * cl);
+            double tx = (lo + 180) / 360 * nn, ty = merc(la) * nn;
+            int ix = (int) Math.floor(tx), iy = (int) Math.floor(ty);
+            long key = (long) ix * 1000000L + iy;
+            float[] t = tiles.get(key);
+            if (t == null && !tiles.containsKey(key)) {
+                try {
+                    byte[] a = TerrainMaker.get("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + (((ix % nn) + nn) % nn) + "/" + iy + ".png", 3);
+                    Bitmap bm = a == null ? null : BitmapFactory.decodeByteArray(a, 0, a.length);
+                    if (bm != null && bm.getWidth() == 256 && bm.getHeight() == 256) {
+                        int[] pix = new int[65536];
+                        bm.getPixels(pix, 0, 256, 0, 0, 256, 256);
+                        bm.recycle();
+                        t = new float[65536];
+                        for (int q = 0; q < 65536; q++) { int p = pix[q]; t[q] = ((p >> 16) & 255) * 256f + ((p >> 8) & 255) + (p & 255) / 256f - 32768f; }
+                    }
+                } catch (Throwable ignored) { }
+                tiles.put(key, t);
+            }
+            if (t == null) { out[i] = Float.NaN; continue; }
+            int px = Math.max(0, Math.min(255, (int) ((tx - ix) * 256))), py = Math.max(0, Math.min(255, (int) ((ty - iy) * 256)));
+            out[i] = t[py * 256 + px];
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------------ save / read
 
     private static void write(File f, PanoData d) {

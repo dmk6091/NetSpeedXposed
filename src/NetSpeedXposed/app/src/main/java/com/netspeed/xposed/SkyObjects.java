@@ -83,7 +83,7 @@ final class SkyObjects {
     static final float[] PLANET_MAG = {-4.2f, 0.8f, -2.3f, 0.8f};
 
     // a, e, I, L, long. perihelion, long. node; and rates per century (Standish 1800-2050)
-    private static final double[][] EL = {
+    static final double[][] EL = {
             {0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255,
                     0.00000390, -0.00004107, -0.00078890, 58517.81538729, 0.00268329, -0.27769418},
             {1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891,
@@ -93,11 +93,11 @@ final class SkyObjects {
             {9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448,
                     -0.00125060, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794},
     };
-    private static final double[] EARTH = {1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0,
+    static final double[] EARTH = {1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0,
             0.00000562, -0.00004392, -0.01294668, 35999.37244981, 0.32327364, 0.0};
 
     /** Heliocentric ecliptic x, y, z (AU). */
-    private static double[] helio(double[] k, double t) {
+    static double[] helio(double[] k, double t) {
         double a = k[0] + k[6] * t, e = k[1] + k[7] * t, I = Math.toRadians(k[2] + k[8] * t);
         double L = k[3] + k[9] * t, w = k[4] + k[10] * t, O = k[5] + k[11] * t;
         double M = Math.toRadians(((L - w) % 360 + 540) % 360 - 180);

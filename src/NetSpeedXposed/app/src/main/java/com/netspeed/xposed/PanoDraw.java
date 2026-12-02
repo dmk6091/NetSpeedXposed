@@ -3,6 +3,7 @@ package com.netspeed.xposed;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -33,6 +34,26 @@ final class PanoDraw {
     /** Labels drawn in the last frame, for taps: {RectF, PanoData.Pk}. */
     final List<Object[]> hit = new ArrayList<>();
 
+    /** Switches: full = the app viewer (everything), otherwise the lock-screen wallpaper (sky and sun/moon below the horizon only). */
+    boolean full = false, cons = true, towns = true;
+    float ghostLimit = -1f;                   // things below the horizon are drawn only above this y; negative = not at all
+    float pillY = -1f;                        // y of the "tilt down" pill in the viewer, negative = none
+    String selBody;                           // key of the tapped star or planet ("P2", "S5")
+    /** Stars and planets drawn in the last frame, for taps: {RectF, key}. */
+    final List<Object[]> hitBody = new ArrayList<>();
+
+    private final double[][] plG = new double[7][];
+    private final double[][] plA = new double[7][];
+    private final float[] sAlt = new float[SkyObjects.STARS.length], sAz = new float[SkyObjects.STARS.length];
+    private final float[] dra = new float[170], ddec = new float[170];
+    private Bitmap dotDark;
+    private final Paint dash = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private List<Object[]> townL;
+    private long msNow;
+    private double latNow, lonNow;
+    private double sunAltNow;
+    private float tapeYNow;
+
     // set each frame
     private int W, H;
     private float ppd, s, hf, heading, pitch;
@@ -62,6 +83,14 @@ final class PanoDraw {
             double near = Math.cos(Math.toRadians(l)) * 0.5 + 0.5;          // brighter towards the galactic centre
             mbr[i] = (float) ((0.35 + 0.65 * near) * Math.exp(-b * b / 90.0));
         }
+        Random r2 = new Random(5);
+        for (int i = 0; i < dra.length; i++) {      // the dark dust lanes (Great Rift) along the galactic plane
+            double l = 8 + r2.nextDouble() * 64, b = r2.nextGaussian() * 1.3 + 0.8 * Math.sin(l / 7.0);
+            double[] eq = galToEq(l, b);
+            dra[i] = (float) eq[0]; ddec[i] = (float) eq[1];
+        }
+        dotDark = soft(64, Color.BLACK);
+        dash.setStyle(Paint.Style.STROKE);
         dotMw = soft(64, Color.rgb(170, 180, 215));
         dotCity = soft(64, Color.rgb(255, 150, 70));
     }
@@ -164,6 +193,23 @@ final class PanoDraw {
         cv.drawRect(0, 0, W, H, p);
         p.setShader(null);
 
+        msNow = ms; latNow = lat; lonNow = lon; sunAltNow = sun.alt;
+        for (int i = 0; i < sAlt.length; i++) {
+            Object[] st = SkyObjects.STARS[i];
+            double[] aa = SkyObjects.altAz((Double) st[1] * 15.0, (Double) st[2], lst, lat);
+            sAlt[i] = (float) aa[0]; sAz[i] = (float) aa[1];
+        }
+        for (int i = 0; i < 7; i++) {
+            plG[i] = PanoSky.geo(i, ms);
+            plA[i] = SkyObjects.altAz(plG[i][0], plG[i][1], lst, lat);
+        }
+        if (dark > 0.1f) {   // faint green airglow along the horizon
+            int ac = Color.argb((int) (46 * dark), 30, 120, 88);
+            p.setShader(new LinearGradient(0, yh, 0, yh - 9 * ppd, ac, Color.argb(0, 30, 120, 88), Shader.TileMode.CLAMP));
+            cv.drawRect(0, yh - 9 * ppd, W, yh, p);
+            p.setShader(null);
+        }
+
         // glow around the Sun
         if (sun.alt > -14) {
             float low = (float) Math.max(0, Math.min(1, 1 - sun.alt / 25.0));
@@ -176,7 +222,8 @@ final class PanoDraw {
         }
 
         // night sky
-        if (dark > 0.02f) nightSky(cv, ms, lat, lst, dark);
+        hitBody.clear();
+        if (dark > 0.02f) nightSky(cv, ms, lat, lst, dark, sun);
 
         // moon
         if (moon.alt > -4) {
@@ -192,26 +239,18 @@ final class PanoDraw {
             p.setAlpha(255);
         }
 
-        // glow of the towns behind the hills
-        if (dark > 0.15f) {
-            for (double[] g : d.glow) {
-                float gx = px(g[0], 0);
-                if (gx < -ppd * 12 || gx > W + ppd * 12) continue;
-                float gw = ppd * 15f, gh = ppd * 5.5f;
-                add.setAlpha((int) Math.min(190, 210 * g[1] * dark));
-                cv.drawBitmap(dotCity, null, new RectF(gx - gw, yh - gh * 0.9f, gx + gw, yh + gh * 1.1f), add);
-            }
-        }
-
         ridges(cv, lt, sun.alt);
+        below(cv, ms, lat, lon, sun, moon, yh);
 
         // peak names
         labels(cv, lt, topLimit, maxLabels);
 
         // compass tape and hints
         if (tapeY >= 0) {
+            tapeYNow = tapeY;
             tape(cv, tapeY, lt);
             float yy = tapeY + 62 * s;
+            tapeMarks(cv, ms, lat, lon, sun, yy, lt);
             if (selected != null) {
                 double da = wrap(selected.az - heading);
                 String t = selected.name + (Math.abs(da) < 2 ? " · straight ahead" : String.format(java.util.Locale.US, " · %.0f° %s", Math.abs(da), da > 0 ? "right" : "left"));
@@ -246,7 +285,9 @@ final class PanoDraw {
 
     // ------------------------------------------------------------------ night sky
 
-    private void nightSky(Canvas cv, long ms, double lat, double lst, float dark) {
+    private boolean off(float x, float y, float m) { return x < -m || x > W + m || y < -m || y > H + m; }
+
+    private void nightSky(Canvas cv, long ms, double lat, double lst, float dark, Astro.Pos sun) {
         float cl = 1f - 0.65f * cloud;
         // Milky Way: soft dots along the galactic plane
         for (int i = 0; i < mra.length; i++) {
@@ -260,6 +301,17 @@ final class PanoDraw {
             float r = 34 * s;
             cv.drawBitmap(dotMw, null, new RectF(x - r, y - r, x + r, y + r), spr);
         }
+        // dark dust lanes across the bright band
+        for (int i = 0; i < dra.length; i++) {
+            double[] aa = SkyObjects.altAz(dra[i], ddec[i], lst, lat);
+            if (aa[0] < 1) continue;
+            float x = px(aa[1], aa[0]), y = py(aa[0]);
+            if (x < -40 || x > W + 40 || y < -40 || y > H) continue;
+            spr.setAlpha((int) Math.min(255, 30f * dark * cl * (float) Math.min(1, aa[0] / 12.0)));
+            float r = 24 * s;
+            cv.drawBitmap(dotDark, null, new RectF(x - r, y - r, x + r, y + r), spr);
+        }
+        spr.setAlpha(255);
         // faint stars
         for (int i = 0; i < fra.length; i++) {
             double[] aa = SkyObjects.altAz(fra[i], fdec[i], lst, lat);
@@ -269,14 +321,85 @@ final class PanoDraw {
             p.setColor(Color.argb((int) (150 * dark * cl * (1.0 - (fmag[i] - 3.6) / 3.5)), 225, 230, 255));
             cv.drawCircle(x, y, 1.3f * s, p);
         }
-        // named stars
-        for (Object[] st : SkyObjects.STARS) {
-            double[] aa = SkyObjects.altAz((Double) st[1] * 15.0, (Double) st[2], lst, lat);
+        // constellation lines and names
+        if (cons) {
+            p.setStrokeWidth(Math.max(1.2f, 1.6f * s));
+            for (PanoSky.Con c : PanoSky.CONS) {
+                float cx = 0, cy = 0; int n = 0;
+                for (int[] sg : c.seg) {
+                    if (sAlt[sg[0]] < -1 || sAlt[sg[1]] < -1) continue;
+                    float x1 = px(sAz[sg[0]], sAlt[sg[0]]), y1 = py(sAlt[sg[0]]), x2 = px(sAz[sg[1]], sAlt[sg[1]]), y2 = py(sAlt[sg[1]]);
+                    if ((x1 < -20 && x2 < -20) || (x1 > W + 20 && x2 > W + 20)) continue;
+                    p.setColor(Color.argb((int) (105 * dark * cl), 150, 175, 255));
+                    cv.drawLine(x1, y1, x2, y2, p);
+                }
+                for (int si : c.stars) {
+                    if (sAlt[si] < 3) continue;
+                    float x = px(sAz[si], sAlt[si]), y = py(sAlt[si]);
+                    if (x < 0 || x > W || y < 0 || y > H) continue;
+                    cx += x; cy += y; n++;
+                }
+                if (n > 0 && n * 2 >= c.stars.length) text(cv, c.name, cx / n, cy / n + 52 * s, 22 * s, false, Color.argb((int) (170 * dark * cl), 150, 175, 255), Paint.Align.CENTER, 0);
+            }
+        }
+        // planets
+        float cla = (float) Math.cos(Math.toRadians(latNow));
+        for (int i = 0; i < 7; i++) {
+            double[] aa = plA[i];
             if (aa[0] < 0.5) continue;
             float x = px(aa[1], aa[0]), y = py(aa[0]);
+            if (off(x, y, 60 * s)) continue;
+            float vis = dark * cl * (float) Math.min(1, aa[0] / 5.0);
+            if (i == 5) vis *= 0.7f; if (i == 6) vis *= 0.45f;
+            int col = PanoSky.PCOL[i];
+            int cr = Color.red(col), cg = Color.green(col), cb = Color.blue(col);
+            float r = PanoSky.PRAD[i] * s;
+            p.setShader(new RadialGradient(x, y, r * 4.5f, Color.argb((int) (120 * vis), cr, cg, cb), Color.argb(0, cr, cg, cb), Shader.TileMode.CLAMP));
+            cv.drawCircle(x, y, r * 4.5f, p);
+            p.setShader(null);
+            double ang = Double.NaN;
+            if (i == 2 || i == 3) ang = eclAng(plG[i], lst);
+            if (i == 3) {   // Saturn's rings: back half, planet, front half
+                double ro = Math.max(0.14, PanoSky.ringOpen(msNow));
+                float R1 = 15 * s, R2 = 21 * s;
+                cv.save(); cv.translate(x, y); cv.rotate((float) ang);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.6f * s); p.setColor(Color.argb((int) (230 * vis), cr, cg, cb));
+                RectF o1 = new RectF(-R1, (float) (-R1 * ro), R1, (float) (R1 * ro)), o2 = new RectF(-R2, (float) (-R2 * ro), R2, (float) (R2 * ro));
+                cv.drawArc(o1, 180, 180, false, p); cv.drawArc(o2, 180, 180, false, p);
+                p.setStyle(Paint.Style.FILL); p.setColor(Color.argb((int) (255 * vis), cr, cg, cb)); cv.drawCircle(0, 0, r, p);
+                p.setStyle(Paint.Style.STROKE); p.setColor(Color.argb((int) (230 * vis), cr, cg, cb));
+                cv.drawArc(o1, 0, 180, false, p); cv.drawArc(o2, 0, 180, false, p);
+                p.setStyle(Paint.Style.FILL);
+                cv.restore();
+            } else if ((i == 0 || i == 4) && plG[i][2] < 0.97) {
+                Astro.Pos sn = Astro.sun(msNow, latNow, lonNow);
+                phaseDisc(cv, x, y, r, plG[i][2], px(sn.az, sn.alt), py(sn.alt), col, vis);
+            } else {
+                p.setColor(Color.argb((int) (255 * vis), cr, cg, cb));
+                cv.drawCircle(x, y, r, p);
+            }
+            if (i == 2) {   // Jupiter's four moons, spread out so they can be seen
+                double[][] mo = PanoSky.jup(msNow);
+                float ca = (float) Math.cos(Math.toRadians(ang)), sa = (float) Math.sin(Math.toRadians(ang));
+                p.setColor(Color.argb((int) (255 * vis), 255, 250, 235));
+                for (int q = 0; q < 4; q++) {
+                    float off = (float) (-mo[q][0] * 2.1 * s);
+                    cv.drawCircle(x + ca * off, y + sa * off, 2.2f * s, p);
+                }
+            }
+            if (PanoSky.PMAG[i] < 6.5f) text(cv, PanoSky.PL[i], x + r + 12 * s + (i == 3 ? 18 * s : 0), y + 8 * s, 21 * s, false, Color.argb((int) (225 * vis), 255, 232, 190), Paint.Align.LEFT, 0);
+            String key = "P" + i;
+            if (key.equals(selBody)) ring(cv, x, y);
+            hitBody.add(new Object[]{new RectF(x - 36 * s, y - 36 * s, x + 36 * s, y + 36 * s), key});
+        }
+        // named stars
+        for (int si = 0; si < SkyObjects.STARS.length; si++) {
+            Object[] st = SkyObjects.STARS[si];
+            if (sAlt[si] < 0.5) continue;
+            float x = px(sAz[si], sAlt[si]), y = py(sAlt[si]);
             if (x < 0 || x > W || y < 0 || y > H) continue;
             double mag = (Double) st[3];
-            float vis = dark * cl * (float) Math.min(1, aa[0] / 6.0);
+            float vis = dark * cl * (float) Math.min(1, sAlt[si] / 6.0);
             int col = SkyObjects.color((Character) st[4]);
             float r = (float) Math.max(1.7, (4.1 - mag) * 1.1) * s;
             p.setShader(new RadialGradient(x, y, r * 4f, Color.argb((int) (110 * vis), Color.red(col), Color.green(col), Color.blue(col)), Color.argb(0, Color.red(col), Color.green(col), Color.blue(col)), Shader.TileMode.CLAMP));
@@ -284,25 +407,60 @@ final class PanoDraw {
             p.setShader(null);
             p.setColor(Color.argb((int) (255 * vis), Color.red(col), Color.green(col), Color.blue(col)));
             cv.drawCircle(x, y, r, p);
-            if (mag < 1.2 && vis > 0.4f && aa[0] > 12) text(cv, (String) st[0], x + r + 10 * s, y + 8 * s, 20 * s, false, Color.argb((int) (190 * vis), 188, 208, 255), Paint.Align.LEFT, 0);
+            if (mag < 1.2 && vis > 0.4f && sAlt[si] > 12) text(cv, (String) st[0], x + r + 10 * s, y + 8 * s, 20 * s, false, Color.argb((int) (190 * vis), 188, 208, 255), Paint.Align.LEFT, 0);
+            String key = "S" + si;
+            if (key.equals(selBody)) ring(cv, x, y);
+            hitBody.add(new Object[]{new RectF(x - 26 * s, y - 26 * s, x + 26 * s, y + 26 * s), key});
         }
-        // planets
-        for (int i = 0; i < 4; i++) {
-            double[] rd = SkyObjects.planetRaDec(i, ms);
-            double[] aa = SkyObjects.altAz(rd[0], rd[1], lst, lat);
-            if (aa[0] < 0.5) continue;
-            float x = px(aa[1], aa[0]), y = py(aa[0]);
-            if (x < 0 || x > W || y < 0 || y > H) continue;
-            float vis = dark * cl;
-            int col = SkyObjects.PLANET_COLOR[i];
-            float r = Math.max(3.2f, (3.2f - SkyObjects.PLANET_MAG[i]) * 1.2f) * s;
-            p.setShader(new RadialGradient(x, y, r * 4.5f, Color.argb((int) (120 * vis), Color.red(col), Color.green(col), Color.blue(col)), Color.argb(0, Color.red(col), Color.green(col), Color.blue(col)), Shader.TileMode.CLAMP));
-            cv.drawCircle(x, y, r * 4.5f, p);
-            p.setShader(null);
-            p.setColor(Color.argb((int) (255 * vis), Color.red(col), Color.green(col), Color.blue(col)));
-            cv.drawCircle(x, y, r, p);
-            text(cv, SkyObjects.PLANETS[i], x + r + 10 * s, y + 8 * s, 21 * s, false, Color.argb((int) (220 * vis), 255, 232, 190), Paint.Align.LEFT, 0);
+        // an occasional shooting star (real time, so it also moves while you slide the clock)
+        long rt = System.currentTimeMillis();
+        double ph = (rt % 40000L) / 900.0;
+        if (ph < 1 && dark > 0.5f && cloud < 0.6f) {
+            Random q = new Random(rt / 40000L);
+            float x0 = W * (0.25f + 0.6f * q.nextFloat()), y0 = H * (0.10f + 0.18f * q.nextFloat());
+            double an = Math.toRadians(20 + q.nextInt(30));
+            float len = 190 * s;
+            float hx = x0 + (float) (Math.cos(an) * len * ph), hy = y0 + (float) (Math.sin(an) * len * ph);
+            for (int k = 0; k < 14; k++) {
+                float f0 = k / 14f;
+                float tx = hx - (float) (Math.cos(an) * 70 * s * f0), ty = hy - (float) (Math.sin(an) * 70 * s * f0);
+                p.setColor(Color.argb((int) (255 * (1 - f0) * (1 - ph * 0.6) * dark), 255, 255, 240));
+                cv.drawCircle(tx, ty, (2.6f - 1.6f * f0) * s, p);
+            }
         }
+    }
+
+    private void ring(Canvas cv, float x, float y) {
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f * s); p.setColor(Color.rgb(255, 170, 90));
+        cv.drawCircle(x, y, 26 * s, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** Screen angle (degrees) of the ecliptic at a planet, which is also the line its moons and rings lie along. */
+    private double eclAng(double[] g, double lst) {
+        double[] q = PanoSky.eclToEq(g[4] + 1.0, g[5]);
+        double[] a1 = SkyObjects.altAz(g[0], g[1], lst, latNow), a2 = SkyObjects.altAz(q[0], q[1], lst, latNow);
+        return Math.toDegrees(Math.atan2(py(a2[0]) - py(a1[0]), px(a2[1], a2[0]) - px(a1[1], a1[0])));
+    }
+
+    /** A disc with a lit part (Venus, Mercury): bright limb towards (sx, sy). */
+    private void phaseDisc(Canvas cv, float x, float y, float r, double illum, float sx, float sy, int col, float vis) {
+        p.setColor(Color.argb((int) (190 * vis), 36, 40, 58));
+        cv.drawCircle(x, y, r, p);
+        float ang = (float) Math.toDegrees(Math.atan2(sy - y, sx - x));
+        cv.save();
+        cv.translate(x, y);
+        cv.rotate(ang);
+        RectF box = new RectF(-r - 3, -r - 3, r + 3, r + 3);
+        int sv = cv.saveLayer(box, null);
+        p.setColor(Color.argb((int) (255 * vis), Color.red(col), Color.green(col), Color.blue(col)));
+        cv.drawCircle(0, 0, r, p);
+        cv.drawRect(-r - 3, -r - 3, 0, r + 3, clear);
+        float a = (float) (r * Math.abs(1 - 2 * illum));
+        RectF el = new RectF(-a, -r, a, r);
+        if (illum < 0.5) cv.drawOval(el, clear); else cv.drawOval(el, p);
+        cv.restoreToCount(sv);
+        cv.restore();
     }
 
     private void moonDraw(Canvas cv, float x, float y, float r, Astro.Moon m, Astro.Pos sun, float vis) {
@@ -327,6 +485,215 @@ final class PanoDraw {
         else cv.drawOval(el, p);
         cv.restoreToCount(sv);
         cv.restore();
+    }
+
+    // ------------------------------------------------------------------ below the horizon
+
+    /** A dashed, dim disc where a body is behind the Earth. Returns true when it is on screen. */
+    private boolean ghost(Canvas cv, float x, float y, float R, int col, String l1, String l2, float lim, List<RectF> placed) {
+        if (x < -R * 2 || x > W + R * 2 || y - R > lim || y + R < 0) return false;
+        int cr = Color.red(col), cg = Color.green(col), cb = Color.blue(col);
+        p.setShader(new RadialGradient(x, y, R * 3f, Color.argb(60, cr, cg, cb), Color.argb(0, cr, cg, cb), Shader.TileMode.CLAMP));
+        cv.drawCircle(x, y, R * 3f, p);
+        p.setShader(null);
+        p.setColor(Color.argb(34, cr, cg, cb));
+        cv.drawCircle(x, y, R, p);
+        dash.setColor(Color.argb(235, cr, cg, cb)); dash.setStrokeWidth(3f * s);
+        dash.setPathEffect(new DashPathEffect(new float[]{9 * s, 7 * s}, 0));
+        cv.drawCircle(x, y, R + 4 * s, dash);
+        if (y + R + 66 * s <= lim) {
+            RectF r = new RectF(x - 230 * s, y + R + 8 * s, x + 230 * s, y + R + 66 * s);
+            if (!hits(placed, r)) {
+                placed.add(r);
+                text(cv, l1, x, y + R + 32 * s, 25 * s, true, Color.rgb(255, 226, 170), Paint.Align.CENTER, 0);
+                if (!l2.isEmpty()) text(cv, l2, x, y + R + 60 * s, 20 * s, false, Color.rgb(215, 200, 170), Paint.Align.CENTER, 0);
+            }
+        }
+        return true;
+    }
+
+    private void below(Canvas cv, long ms, double lat, double lon, Astro.Pos sun, Astro.Moon moon, float yh) {
+        if (ghostLimit < 0) return;
+        float lim = ghostLimit;
+        List<RectF> placed = new ArrayList<>();
+        List<Object[]> missed = new ArrayList<>();           // {name, alt, az}
+        if (sun.alt < -0.8) {
+            double[] ev = PanoSky.events("Sun", ms, lat, lon);
+            String l2 = ev[0] > 0 ? "rises " + PanoSky.hm((long) ev[0], ms) + " at " + PanoSky.dir(ev[1]) : "";
+            if (!ghost(cv, px(sun.az, sun.alt), py(sun.alt), 40 * s, Color.rgb(255, 200, 110), String.format(java.util.Locale.US, "Sun · %.0f° below the horizon", -sun.alt), l2, lim, placed))
+                missed.add(new Object[]{"Sun", sun.alt, sun.az});
+        }
+        if (moon.alt < -0.8) {
+            double[] ev = PanoSky.events("Moon", ms, lat, lon);
+            String l2 = ev[0] > 0 ? "rises " + PanoSky.hm((long) ev[0], ms) + " · " + Math.round(moon.illum * 100) + "% lit" : "";
+            if (!ghost(cv, px(moon.az, moon.alt), py(moon.alt), 30 * s, Color.rgb(225, 225, 215), String.format(java.util.Locale.US, "Moon · %.0f° below the horizon", -moon.alt), l2, lim, placed))
+                missed.add(new Object[]{"Moon", moon.alt, moon.az});
+        }
+        if (!full) return;
+        // planets and bright stars still behind the Earth
+        List<Object[]> cand = new ArrayList<>();              // {key, name, alt, az}
+        for (int i = 0; i < 7; i++) if (plA[i][0] < -0.8 && plA[i][0] > -45 && PanoSky.PMAG[i] < 6f) cand.add(new Object[]{"P" + i, PanoSky.PL[i], plA[i][0], plA[i][1]});
+        for (int si = 0; si < SkyObjects.STARS.length; si++) if ((Double) SkyObjects.STARS[si][3] <= 1.0 && sAlt[si] < -0.8 && sAlt[si] > -45)
+            cand.add(new Object[]{"S" + si, SkyObjects.STARS[si][0], (double) sAlt[si], (double) sAz[si]});
+        cand.sort((a, b) -> Double.compare((Double) b[2], (Double) a[2]));
+        int shown = 0;
+        for (Object[] c : cand) {
+            double alt = (Double) c[2], az = (Double) c[3];
+            float x = px(az, alt), y = py(alt);
+            boolean drawn = false;
+            if (shown < 6 && x > 60 * s && x < W - 60 * s && y > yh + 12 * s && y + 70 * s < lim) {
+                RectF r = new RectF(x - 150 * s, y + 6 * s, x + 150 * s, y + 66 * s);
+                if (!hits(placed, r)) {
+                    placed.add(r);
+                    double[] ev = PanoSky.events((String) c[0], ms, lat, lon);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.2f * s); p.setColor(Color.argb(230, 235, 238, 255));
+                    cv.drawCircle(x, y, 8 * s, p);
+                    p.setStyle(Paint.Style.FILL);
+                    text(cv, c[1] + " · " + Math.round(-alt) + "° below", x, y + 36 * s, 21 * s, true, Color.rgb(235, 238, 255), Paint.Align.CENTER, 0);
+                    if (ev[0] > 0) text(cv, "rises " + PanoSky.hm((long) ev[0], ms) + " · " + PanoSky.dir(ev[1]), x, y + 60 * s, 18 * s, false, Color.rgb(200, 204, 222), Paint.Align.CENTER, 0);
+                    shown++; drawn = true;
+                }
+            }
+            if (!drawn) missed.add(new Object[]{c[1], alt, az});
+        }
+        // constellations that lie below the horizon
+        if (cons) {
+            for (PanoSky.Con c : PanoSky.CONS) {
+                float cx = 0, cy = 0; int n = 0; boolean any = false;
+                dash.setColor(Color.argb(120, 150, 175, 255)); dash.setStrokeWidth(2f * s);
+                dash.setPathEffect(new DashPathEffect(new float[]{8 * s, 7 * s}, 0));
+                for (int[] sg : c.seg) {
+                    if (sAlt[sg[0]] > -0.8 || sAlt[sg[1]] > -0.8 || sAlt[sg[0]] < -40 || sAlt[sg[1]] < -40) continue;
+                    float x1 = px(sAz[sg[0]], sAlt[sg[0]]), y1 = py(sAlt[sg[0]]), x2 = px(sAz[sg[1]], sAlt[sg[1]]), y2 = py(sAlt[sg[1]]);
+                    if (Math.min(y1, y2) > lim || Math.max(y1, y2) < yh || (x1 < 0 && x2 < 0) || (x1 > W && x2 > W)) continue;
+                    cv.drawLine(x1, y1, x2, y2, dash);
+                    any = true;
+                }
+                if (!any) continue;
+                for (int si : c.stars) {
+                    if (sAlt[si] > -0.8) continue;
+                    float x = px(sAz[si], sAlt[si]), y = py(sAlt[si]);
+                    cx += x; cy += y; n++;
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(200, 170, 190, 255));
+                    cv.drawCircle(x, y, 5 * s, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                if (n > 0 && cy / n + 80 * s < lim) {
+                    double[] ev = PanoSky.events("S" + c.stars[0], ms, lat, lon);
+                    String t = c.name + " · below" + (ev[0] > 0 ? " · rises " + PanoSky.hm((long) ev[0], ms) : "");
+                    RectF r = new RectF(cx / n - 200 * s, cy / n + 20 * s, cx / n + 200 * s, cy / n + 52 * s);
+                    if (!hits(placed, r)) { placed.add(r); text(cv, t, cx / n, cy / n + 44 * s, 20 * s, false, Color.rgb(170, 190, 255), Paint.Align.CENTER, 0); }
+                }
+            }
+        }
+        if (towns) townNames(cv, yh, lim, placed);
+        // the pill that says which way to tilt for something that is off the screen
+        if (pillY >= 0 && !missed.isEmpty()) {
+            Object[] best = null;
+            for (Object[] m : missed) if (best == null || (Double) m[1] > (Double) best[1]) best = m;
+            double alt = (Double) best[1], az = (Double) best[2];
+            double da = wrap(az - heading);
+            String how = Math.abs(da) > 40 ? (da > 0 ? "turn right" : "turn left") : "tilt down";
+            String t = best[0] + " " + Math.round(-alt) + "° below · " + how;
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(22 * s);
+            float w = p.measureText(t) + 44 * s;
+            RectF pr = new RectF(W / 2f - w / 2, pillY, W / 2f + w / 2, pillY + 46 * s);
+            p.setColor(Color.argb(235, 20, 26, 50)); cv.drawRoundRect(pr, 23 * s, 23 * s, p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(210, 255, 190, 110)); cv.drawRoundRect(pr, 23 * s, 23 * s, p);
+            p.setStyle(Paint.Style.FILL);
+            text(cv, t, W / 2f, pillY + 31 * s, 22 * s, false, Color.rgb(255, 214, 150), Paint.Align.CENTER, 0);
+        }
+    }
+
+    // ------------------------------------------------------------------ nearby towns and dams (names on the ground)
+
+    private List<Object[]> townList() {
+        if (townL != null) return townL;
+        List<Object[]> l = new ArrayList<>();
+        double la0 = d.lat, lo0 = d.lon, cl = Math.cos(Math.toRadians(la0));
+        try {
+            for (Object[] ct : RegionNames.CITIES) {
+                double la = (Double) ct[1], lo = (Double) ct[2];
+                double dy = (la - la0) * 111.2, dx = (lo - lo0) * 111.2 * cl, km = Math.hypot(dx, dy);
+                if (km < 3.5 || km > 50) continue;
+                double az = Math.toDegrees(Math.atan2(dx, dy));
+                l.add(new Object[]{ct[0], az < 0 ? az + 360 : az, km});
+            }
+        } catch (Throwable ignored) { }
+        try {
+            for (DamAll.Hit h : DamAll.nearest(la0, lo0, 3, 50, false)) {
+                double dy = (h.lat - la0) * 111.2, dx = (h.lon - lo0) * 111.2 * cl, km = Math.hypot(dx, dy);
+                if (km < 2) continue;
+                double az = Math.toDegrees(Math.atan2(dx, dy));
+                String nm = h.name.toLowerCase(java.util.Locale.ROOT).contains("dam") ? h.name : h.name + " dam";
+                l.add(new Object[]{nm, az < 0 ? az + 360 : az, km});
+            }
+        } catch (Throwable ignored) { }
+        l.sort((a, b) -> Double.compare((Double) a[2], (Double) b[2]));
+        townL = l;
+        return l;
+    }
+
+    private void townNames(Canvas cv, float yh, float lim, List<RectF> placed) {
+        int shown = 0, n = 0;
+        for (Object[] t : townList()) {
+            if (shown >= 5) break;
+            float x = px((Double) t[1], 0);
+            if (x < 20 * s || x > W - 20 * s) continue;
+            float y = yh + (34 + (n % 3) * 42) * s;
+            n++;
+            String nm = t[0] + " · " + Math.round((Double) t[2]) + " km";
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(21 * s);
+            float w = p.measureText(nm);
+            float x0 = Math.min(x + 10 * s, W - w - 8 * s);
+            RectF r = new RectF(x - 8 * s, y - 24 * s, x0 + w + 6 * s, y + 8 * s);
+            if (y + 12 * s > lim || hits(placed, r)) continue;
+            placed.add(r);
+            p.setColor(Color.rgb(255, 190, 110));
+            cv.drawCircle(x, y - 8 * s, 4.5f * s, p);
+            text(cv, nm, x0, y, 21 * s, false, Color.rgb(255, 214, 150), Paint.Align.LEFT, 0);
+            shown++;
+        }
+    }
+
+    // ------------------------------------------------------------------ sunrise / moonrise marks on the compass tape
+
+    private void tapeMarks(Canvas cv, long ms, double lat, double lon, Astro.Pos sun, float yy, float lt) {
+        double[] ev = PanoSky.events("Sun", ms, lat, lon);
+        boolean up = sun.alt >= -0.83;
+        double t = up ? ev[2] : ev[0], az = up ? ev[3] : ev[1];
+        if (t > 0) mark(cv, az, (up ? "Sunset " : "Sunrise ") + Math.round(az) + "°", Color.rgb(255, 170, 90), yy, 0, lt);
+        if (full) {
+            double[] em = PanoSky.events("Moon", ms, lat, lon);
+            boolean mu = PanoSky.aa("Moon", ms, lat, lon)[0] >= 0;
+            double mt = mu ? em[2] : em[0], maz = mu ? em[3] : em[1];
+            if (mt > 0) mark(cv, maz, (mu ? "Moonset " : "Moonrise ") + Math.round(maz) + "°", Color.rgb(225, 225, 215), yy, 1, lt);
+        }
+    }
+
+    private void mark(Canvas cv, double az, String t, int col, float yy, int row, float lt) {
+        float x = (float) (W / 2.0 + wrap(az - heading) * ppd);
+        boolean on = x > 16 * s && x < W - 16 * s;
+        float ty = (on && Math.abs(x - W / 2f) < 260 * s ? yy + 76 * s : yy + 34 * s) + row * 30 * s;
+        p.setColor(col);
+        Path tri = new Path();
+        if (on) {
+            p.setStrokeWidth(3f * s);
+            cv.drawLine(x, tapeYNow + 22 * s, x, yy, p);
+            tri.moveTo(x, yy + 2 * s); tri.lineTo(x - 9 * s, yy + 16 * s); tri.lineTo(x + 9 * s, yy + 16 * s); tri.close();
+            cv.drawPath(tri, p);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); p.setTextSize(22 * s);
+            float w = p.measureText(t);
+            float x0 = Math.max(8 * s, Math.min(x - w / 2, W - w - 8 * s));
+            text(cv, t, x0, ty, 22 * s, true, col, Paint.Align.LEFT, lt);
+        } else {
+            boolean left = wrap(az - heading) < 0;
+            float ex = left ? 14 * s : W - 14 * s;
+            float sg = left ? 1 : -1;
+            tri.moveTo(ex, ty - 8 * s); tri.lineTo(ex + sg * 14 * s, ty - 18 * s); tri.lineTo(ex + sg * 14 * s, ty + 2 * s); tri.close();
+            cv.drawPath(tri, p);
+            text(cv, t, ex + sg * 22 * s, ty, 22 * s, true, col, left ? Paint.Align.LEFT : Paint.Align.RIGHT, lt);
+        }
     }
 
     // ------------------------------------------------------------------ ridges
