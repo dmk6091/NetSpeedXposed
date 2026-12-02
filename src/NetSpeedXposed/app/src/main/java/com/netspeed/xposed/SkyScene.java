@@ -770,8 +770,33 @@ final class SkyScene {
         String words = rockWords(lith);
         String ageW = age.isEmpty() ? "" : age.replace(" Ma", " million years old");
         String b = words.isEmpty() ? ageW : ageW.isEmpty() ? words : words + " \u00b7 " + ageW;
-        return new String[]{"Rock under you \u00b7 " + lith, b};
+        String era = eraWords(age);
+        String t = "Rock under you \u00b7 " + lith;
+        if (!era.isEmpty()) {
+            if ((t + " \u00b7 " + era).length() <= 54) t = t + " \u00b7 " + era;
+            else b = b.isEmpty() ? era : era + " \u00b7 " + b;
+        }
+        return new String[]{t, b};
     }
+
+    private static final double[] PER_MA = {2.6, 23, 66, 145, 201, 252, 299, 359, 419, 444, 485, 539, 1000, 1600, 2500, 1e9};
+    private static final String[] PER_NAME = {"Quaternary", "Neogene", "Paleogene", "Cretaceous", "Jurassic", "Triassic", "Permian", "Carboniferous", "Devonian", "Silurian", "Ordovician", "Cambrian", "Neoproterozoic", "Mesoproterozoic", "Paleoproterozoic", "Archean"};
+
+    private static int perIdx(double ma) { for (int i = 0; i < PER_MA.length; i++) if (ma <= PER_MA[i]) return i; return PER_MA.length - 1; }
+
+    /** Era (and period when it is a single one) from an age text like "23-145 Ma" or "66 Ma"; "" when unknown. */
+    private static String eraWords(String age) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)(?:\\s*\u2013\\s*(\\d+(?:\\.\\d+)?))?\\s*Ma").matcher(age == null ? "" : age);
+        if (!m.find()) return "";
+        double a = Double.parseDouble(m.group(1)), b = m.group(2) == null ? a : Double.parseDouble(m.group(2));
+        double young = Math.min(a, b), old = Math.max(a, b);
+        int iy = perIdx(young), io = perIdx(old);
+        if (iy == io) return PER_NAME[io] + (io >= 12 ? "" : " period");
+        String ey = eraOf(iy), eo = eraOf(io);
+        return ey.equals(eo) ? eo : eo.replaceAll(" (era|eon)$", "") + "\u2013" + ey;
+    }
+
+    private static String eraOf(int idx) { return idx <= 2 ? "Cenozoic era" : idx <= 5 ? "Mesozoic era" : idx <= 11 ? "Paleozoic era" : idx <= 14 ? "Proterozoic eon" : "Archean eon"; }
 
     private static String airWord(int aqi) { return aqi <= 50 ? "good" : aqi <= 100 ? "fair" : aqi <= 150 ? "poor" : aqi <= 200 ? "hazy" : "very poor"; }
 
