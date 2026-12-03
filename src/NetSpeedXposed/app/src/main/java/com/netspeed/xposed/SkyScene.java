@@ -38,6 +38,8 @@ final class SkyScene {
     /** More weather for the chips: feels|wind|windDir|gust|rain|uv by hour|tide next|tide place|uv, written by the status bar. */
     static volatile String wxMore = "";
     static volatile PlaceInfo.Info placeNow = null;
+    /** Second line of the place card: how fresh the GPS fix is, and which areas the SIM towers are in. */
+    static volatile String placeLine = "";
     /** Bedrock text from Macrostrat for the lock screen card ("Flood basalt · 23–145 Ma · unit"), "" if none. */
     static volatile String rockNow = "";
     /** Rough height of the viewer above sea level, for how tall far peaks look. */
@@ -55,6 +57,22 @@ final class SkyScene {
         try { peakNow = nearbyPeak(c, lat, lon); } catch (Throwable t) { peakNow = null; }
         try { String v = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_wx_more"); wxMore = v == null ? "" : v; } catch (Throwable ignored) { wxMore = ""; }
         try { placeNow = PlaceInfo.lookup(c, sp, lat, lon); } catch (Throwable t) { placeNow = null; }
+        try {
+            long fixAt = c.getSharedPreferences(DamJob.PREFS, android.content.Context.MODE_PRIVATE).getLong("fixAt", 0);
+            long mins = fixAt > 0 ? Math.max(0, (System.currentTimeMillis() - fixAt) / 60000L) : -1;
+            String gps = mins < 0 ? "" : mins < 1 ? "GPS fix just now" : mins < 60 ? "GPS fix " + mins + " min ago" : "GPS fix " + (mins / 60) + " h ago";
+            String tw = "";
+            String v = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_tower");
+            if (v != null && v.contains("|")) {
+                String[] pr = v.split("\\|");
+                if (pr.length > 1 && System.currentTimeMillis() - Long.parseLong(pr[1]) < 30 * 60_000L) {
+                    java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+                    for (String x : pr[0].split(";")) if (!x.trim().isEmpty()) set.add(x.trim());
+                    tw = String.join(", ", set);
+                }
+            }
+            placeLine = tw.isEmpty() ? "" : (gps.isEmpty() ? "" : gps + "  |  ") + "SIM towers: " + tw;
+        } catch (Throwable t) { placeLine = ""; }
         try { stationsNow = Sat.stationsNow(c, lat, lon, System.currentTimeMillis()); } catch (Throwable t) { stationsNow = new java.util.ArrayList<>(); }
         try { rockNow = rockCached(c, sp, lat, lon); } catch (Throwable t) { rockNow = ""; }
         try { skinType = Math.max(1, Math.min(6, SettingsProvider.prefs(c).getInt("uv_skin", 5))); } catch (Throwable ignored) { }
@@ -1190,6 +1208,6 @@ final class SkyScene {
             if (rich) drawRockCard(cv, 150, rockY, 780, rockH, rk);
             else drawChip(cv, 150, rockY, 780, chipH, rk[0], rk[1], 0xFFB08460);
         }
-        if (hasPlace) drawChip(cv, 150, placeY, 780, chipH, pi.where(), pi.ground(), 0xFF78B45A);
+        if (hasPlace) drawChip(cv, 150, placeY, 780, chipH, pi.where(), placeLine.isEmpty() ? pi.ground() : placeLine, 0xFF78B45A);
     }
 }

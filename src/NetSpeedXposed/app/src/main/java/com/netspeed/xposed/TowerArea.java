@@ -149,6 +149,11 @@ final class TowerArea {
             r.append(String.format(Locale.US, "%n    %.4f, %.4f (%s) -> %s%n", p[0], p[1], src,
                     n == null ? "looking up…" : n.isEmpty() ? "no place name found" : n));
         }
+        try {   // share the SIM-box place names with the lock-screen wallpaper (another process)
+            StringBuilder tn = new StringBuilder();
+            for (Bands.Sim s : sims) { String nm = BY_SLOT.get(s.slot); if (nm != null && !nm.isEmpty()) { if (tn.length() > 0) tn.append(';'); tn.append(nm); } }
+            android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_tower", tn + "|" + System.currentTimeMillis());
+        } catch (Throwable ignored) { }
         TowerMap.build(ctx, mapServing, mapBands);
         try { Neigh.refresh(); } catch (Throwable ignored) { }
         try { TowerElev.refresh(ctx); } catch (Throwable ignored) { }
