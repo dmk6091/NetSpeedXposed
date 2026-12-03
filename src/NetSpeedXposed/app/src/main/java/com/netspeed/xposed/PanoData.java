@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 8;
+    static final int VER = 9;
     static final int RN = 192;                      // the ground picture: RN x RN cells
     static final float REL_KM = 24f;                // ... covering this far in each direction
 
@@ -28,12 +28,14 @@ final class PanoData {
         String name;
         double lat, lon, km, az, ang;               // ang = real height angle above the viewer's horizon, degrees
         int ele;
+        boolean behind;                             // hidden behind nearer ground (kept so its name can still be shown on the ridge in front)
     }
 
     double lat, lon;
     float obsEle = 560f;
     final float[][] hz = new float[BANDS][N];
     final List<Pk> peaks = new ArrayList<>();
+    final List<Pk> behindPeaks = new ArrayList<>();   // tall named peaks you cannot see because nearer hills are in the way
     final List<double[]> glow = new ArrayList<>();  // {azimuth, strength, km}
     byte[] relShade;
     int[] relCol;                                    // soil / rock colour of every ground cell (rgb)                           // shaded relief of the land around you (north up), for the lock screen ground
@@ -397,9 +399,12 @@ final class PanoData {
                 if (a > p.ang + 0.1) { hidden = true; break; }
             }
             if (!hidden && p.ang > -0.5) peaks.add(p);
+            else if (hidden && p.ele > eye + 120 && p.km < 45) { p.behind = true; behindPeaks.add(p); }
         }
         peaks.sort((a, b) -> Double.compare(b.ang + b.ele / 4000.0, a.ang + a.ele / 4000.0));
         while (peaks.size() > 70) peaks.remove(peaks.size() - 1);
+        behindPeaks.sort((a, b) -> Integer.compare(b.ele, a.ele));
+        while (behindPeaks.size() > 12) behindPeaks.remove(behindPeaks.size() - 1);
     }
 
     /** Ground heights (m) at n points along a bearing, 0..km from the viewer (NaN where a tile is missing). Worker thread only. */
@@ -448,6 +453,8 @@ final class PanoData {
             for (double[] g : d.glow) { o.writeDouble(g[0]); o.writeDouble(g[1]); o.writeDouble(g[2]); }
             o.writeInt(d.relShade == null ? 0 : d.relShade.length);
             if (d.relShade != null) { o.write(d.relShade); for (int v : d.relCol) o.writeInt(v); }
+            o.writeInt(d.behindPeaks.size());
+            for (Pk p : d.behindPeaks) { o.writeUTF(p.name); o.writeDouble(p.lat); o.writeDouble(p.lon); o.writeDouble(p.km); o.writeDouble(p.az); o.writeDouble(p.ang); o.writeInt(p.ele); }
             o.writeInt(d.feats.size());
             for (Object[] f2 : d.feats) { o.writeUTF((String) f2[0]); o.writeDouble((Double) f2[1]); o.writeDouble((Double) f2[2]); o.writeChar((Character) f2[3]); }
         } catch (Throwable ignored) { }
@@ -471,6 +478,12 @@ final class PanoData {
             for (int i = 0; i < ng; i++) d.glow.add(new double[]{in.readDouble(), in.readDouble(), in.readDouble()});
             int nr = in.readInt();
             if (nr == RN * RN) { d.relShade = new byte[nr]; d.relCol = new int[nr]; in.readFully(d.relShade); for (int i = 0; i < nr; i++) d.relCol[i] = in.readInt(); }
+            int nb = in.readInt();
+            for (int i = 0; i < nb; i++) {
+                Pk p = new Pk();
+                p.name = in.readUTF(); p.lat = in.readDouble(); p.lon = in.readDouble(); p.km = in.readDouble(); p.az = in.readDouble(); p.ang = in.readDouble(); p.ele = in.readInt(); p.behind = true;
+                d.behindPeaks.add(p);
+            }
             int nf = in.readInt();
             for (int i = 0; i < nf; i++) d.feats.add(new Object[]{in.readUTF(), in.readDouble(), in.readDouble(), in.readChar()});
             return d;

@@ -951,6 +951,7 @@ final class PanoDraw {
         List<PanoData.Pk> order = new ArrayList<>();
         if (selected != null) order.add(selected);
         for (PanoData.Pk k : d.peaks) if (k != selected) order.add(k);
+        order.addAll(d.behindPeaks);
         int shown = 0;
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         for (PanoData.Pk k : order) {
@@ -958,10 +959,15 @@ final class PanoDraw {
             double da = wrap(k.az - heading);
             float x = (float) (W / 2.0 + da * ppd);
             if (x < -10 || x > W + 10) continue;
-            float y = H * hf - (float) ((vx(k.ang) - pitch) * ppd);
+            double angShown = k.ang;
+            if (k.behind) {      // not visible: its name sits on the ridge that hides it
+                angShown = Math.max(d.hzAt(0, k.az), Math.max(d.hzAt(1, k.az), d.hzAt(2, k.az)));
+                if (angShown < k.ang) angShown = k.ang;
+            }
+            float y = H * hf - (float) ((vx(angShown) - pitch) * ppd);
             if (y < topLimit || y > H) continue;
             boolean sel = k == selected;
-            String sub = String.format(java.util.Locale.US, "%,d m · %.0f km", k.ele, k.km);
+            String sub = String.format(java.util.Locale.US, k.behind ? "%,d m · %.0f km · behind a ridge" : "%,d m · %.0f km", k.ele, k.km);
             tp.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); tp.setTextSize(25 * s);
             float w1 = tp.measureText(k.name);
             tp.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); tp.setTextSize(19 * s);
@@ -983,7 +989,9 @@ final class PanoDraw {
             p.setStrokeWidth(Math.max(1.5f, 1.8f * s));
             cv.drawLine(x, y, x, r.bottom, p);
             p.setColor(sel ? Color.rgb(255, 170, 90) : Color.rgb(255, 160, 70));
-            cv.drawCircle(x, y, 5 * s, p);
+            if (k.behind) {
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1.8f, 2.2f * s)); cv.drawCircle(x, y, 6 * s, p); p.setStyle(Paint.Style.FILL);
+            } else cv.drawCircle(x, y, 5 * s, p);
             int c1 = sel ? (lt > 0.55f ? Color.rgb(150, 70, 0) : Color.rgb(255, 205, 130)) : (lt > 0.55f ? Color.rgb(18, 26, 44) : Color.rgb(235, 238, 250));
             int c2 = lt > 0.55f ? Color.rgb(36, 50, 78) : Color.rgb(172, 180, 208);
             text(cv, k.name, r.left, r.top + 24 * s, 25 * s, true, c1, Paint.Align.LEFT, lt);
