@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 10;
+    static final int VER = 11;
     static final int RN = 192;                      // the ground picture: RN x RN cells
     static final float REL_KM = 24f;                // ... covering this far in each direction
 
@@ -308,7 +308,7 @@ final class PanoData {
             org.json.JSONObject e = els.getJSONObject(i), tg = e.optJSONObject("tags");
             if (tg == null || !e.has("lat")) continue;
             String nm = tg.optString("name:en", tg.optString("name", ""));
-            if (nm.isEmpty() || !nm.matches("[\\p{IsLatin}\\p{N}\\p{P}\\p{Zs}]+")) continue;
+            if (nm.isEmpty() || !nm.matches("[\\p{IsLatin}\\p{IsDevanagari}\\p{N}\\p{P}\\p{Zs}]+")) continue;
             Pk p = new Pk();
             p.name = nm; p.lat = e.getDouble("lat"); p.lon = e.getDouble("lon");
             String ev = tg.optString("ele", "").replaceAll("[^0-9.]", "");
@@ -403,7 +403,7 @@ final class PanoData {
         try {
             double dLat = 66 / 110.57, dLon = 66 / (111.32 * Math.cos(Math.toRadians(lat)));
             String bb = String.format(Locale.US, "(%.4f,%.4f,%.4f,%.4f)", lat - dLat, lon - dLon, lat + dLat, lon + dLon);
-            String js = TerrainMaker.overpass("[out:json][timeout:40];node[\"natural\"=\"peak\"][\"name\"]" + bb + ";out tags center 400;");
+            String js = TerrainMaker.overpass("[out:json][timeout:40];node[\"natural\"~\"^(peak|hill|volcano)$\"][\"name\"]" + bb + ";out tags center 600;");
             if (js != null) { parsePeaks(js, all); osmOk = !all.isEmpty(); }
         } catch (Throwable ignored) { }
         if (all.isEmpty()) {   // servers busy: use the peak names the map wallpaper already saved, if any
