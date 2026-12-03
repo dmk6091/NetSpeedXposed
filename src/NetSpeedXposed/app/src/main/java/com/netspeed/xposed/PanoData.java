@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 7;
+    static final int VER = 8;
     static final int RN = 192;                      // the ground picture: RN x RN cells
     static final float REL_KM = 24f;                // ... covering this far in each direction
 
@@ -35,7 +35,8 @@ final class PanoData {
     final float[][] hz = new float[BANDS][N];
     final List<Pk> peaks = new ArrayList<>();
     final List<double[]> glow = new ArrayList<>();  // {azimuth, strength, km}
-    byte[] relShade, relH;                           // shaded relief of the land around you (north up), for the lock screen ground
+    byte[] relShade;
+    int[] relCol;                                    // soil / rock colour of every ground cell (rgb)                           // shaded relief of the land around you (north up), for the lock screen ground
     final List<Object[]> feats = new ArrayList<>();   // {name, lat, lon, kind} wetlands 'w', lakes 'l', rivers 'r', waterfalls 'f', passes 's'
     boolean osmOk;                                   // false when the named-peak download failed; the data is rebuilt later
 
@@ -160,7 +161,7 @@ final class PanoData {
                 km += km < 6 ? 0.1 : km < 20 ? 0.2 : 0.4;
             }
         }
-        d.buildRelief(lat, lon);
+        d.buildRelief(c, lat, lon);
         d.loadPeaks(c, lat, lon, eye, REFF);
         d.loadFeats(lat, lon);
         // glow of the towns: big ones strong, small ones faint
@@ -179,7 +180,7 @@ final class PanoData {
     }
 
     /** Moonlit-style shaded relief of the ground within REL_KM, light from the north-west. */
-    private void buildRelief(double lat, double lon) {
+    private void buildRelief(Context ctx, double lat, double lon) {
         int n = RN;
         double cell = 2.0 * REL_KM / n, cl = Math.cos(Math.toRadians(lat));
         float[] h = new float[n * n];
@@ -191,7 +192,9 @@ final class PanoData {
             last = v; h[gy * n + gx] = v;
             mn = Math.min(mn, v); mx = Math.max(mx, v);
         }
-        relShade = new byte[n * n]; relH = new byte[n * n];
+        relShade = new byte[n * n]; relCol = new int[n * n];
+        int[] soilC = soilColour(ctx, lat, lon);
+        int[][] rk = rockGrid(lat, lon, soilC[0]);
         double cm = cell * 1000.0;
         for (int gy = 0; gy < n; gy++) for (int gx = 0; gx < n; gx++) {
             int i = gy * n + gx;
@@ -203,8 +206,98 @@ final class PanoData {
                 sh = Math.max(0, Math.min(1, 0.5 + (dot - 0.728) * 3.6));
             }
             relShade[i] = (byte) Math.round(sh * 255);
-            relH[i] = (byte) Math.round((h[i] - mn) / Math.max(1f, mx - mn) * 255);
+            // colour: the soil you live on, mixed with the rock of the area, then the lie of the land
+            double gxf = (gx + 0.5) / n * (RK - 1), gyf = (gy + 0.5) / n * (RK - 1);
+            int ix = Math.min(RK - 2, (int) gxf), iy = Math.min(RK - 2, (int) gyf);
+            double fx = gxf - ix, fy = gyf - iy;
+            double[] c = new double[3];
+            for (int ch = 0; ch < 3; ch++) {
+                int sh0 = 16 - 8 * ch;
+                double a0 = (rk[iy * RK + ix][0] >> sh0) & 255, b0 = (rk[iy * RK + ix + 1][0] >> sh0) & 255;
+                double c0 = (rk[(iy + 1) * RK + ix][0] >> sh0) & 255, d0 = (rk[(iy + 1) * RK + ix + 1][0] >> sh0) & 255;
+                double rock = (a0 * (1 - fx) + b0 * fx) * (1 - fy) + (c0 * (1 - fx) + d0 * fx) * fy;
+                double soil = (soilC[0] >> sh0) & 255;
+                c[ch] = soil * 0.5 + rock * 0.5;
+            }
+            double t = (h[i] - mn) / Math.max(1f, mx - mn);                       // 0 low .. 1 high
+            double slope = 0;
+            if (gy > 0 && gx > 0 && gy < n - 1 && gx < n - 1) slope = Math.hypot((h[i + 1] - h[i - 1]) / (2 * cm), (h[i - n] - h[i + n]) / (2 * cm));
+            double low = Math.max(0, Math.min(1, (0.28 - t) * 4)) * 0.55;         // valleys: river-laid soil
+            double[] valley = {156, 134, 88};
+            double steep = Math.max(0, Math.min(1, (slope - 0.06) * 6)) * 0.55;   // steep ground: bare rock
+            double[] bare = {122, 114, 104};
+            double hi = Math.max(0, Math.min(1, (t - 0.55) * 2)) * 0.35;          // high ground: drier, paler
+            double nz = 0.92 + 0.16 * (((gx * 73856093) ^ (gy * 19349663)) & 255) / 255.0;
+            int rgb = 0;
+            for (int ch = 0; ch < 3; ch++) {
+                double v = c[ch] * (1 - low) + valley[ch] * low;
+                v = v * (1 - steep) + bare[ch] * steep;
+                v = v * (1 - hi) + Math.min(255, v * 1.25 + 12) * hi;
+                v *= nz;
+                rgb = (rgb << 8) | (int) Math.max(0, Math.min(255, Math.round(v)));
+            }
+            relCol[i] = rgb;
         }
+    }
+
+    private static final int RK = 4;                                     // rock samples across the area: RK x RK
+
+    /** {colour, soil text} of the soil here, from the same guide the info card uses. */
+    private static int[] soilColour(Context ctx, double lat, double lon) {
+        String st = "";
+        try { st = WallpaperMaker.sp(ctx).getString("plState", ""); } catch (Throwable ignored) { }
+        if (st.isEmpty() && lat > 15.6 && lat < 22.1 && lon > 72.6 && lon < 80.9) st = "Maharashtra";
+        String t = "";
+        try { t = PlaceInfo.guide(st, lat, lon)[0].toLowerCase(Locale.ROOT); } catch (Throwable ignored) { }
+        int c;
+        if (t.contains("laterite")) c = rgb(150, 84, 54);
+        else if (t.contains("black") || t.contains("regur")) c = rgb(72, 62, 54);
+        else if (t.contains("red")) c = rgb(146, 88, 62);
+        else if (t.contains("desert") || t.contains("sand") || t.contains("kutch")) c = rgb(196, 174, 126);
+        else if (t.contains("alluvi") || t.contains("delta") || t.contains("terai") || t.contains("gangetic") || t.contains("karewa")) c = rgb(150, 130, 92);
+        else if (t.contains("mountain") || t.contains("gravel") || t.contains("acidic")) c = rgb(96, 100, 80);
+        else c = rgb(112, 100, 82);
+        return new int[]{c};
+    }
+
+    private static int rgb(int r, int g, int b) { return (r << 16) | (g << 8) | b; }
+
+    private static int rockColour(String text, int fallback) {
+        String l = text.toLowerCase(Locale.ROOT);
+        if (l.isEmpty()) return fallback;
+        if (l.contains("laterite")) return rgb(154, 86, 56);
+        if (l.contains("basalt") || l.contains("volcanic") || l.contains("trap") || l.contains("dolerite") || l.contains("gabbro")) return rgb(92, 84, 76);
+        if (l.contains("granit") || l.contains("gneiss") || l.contains("migmatite")) return rgb(148, 118, 108);
+        if (l.contains("sandstone") || l.contains("quartzite") || l.contains("conglomerate")) return rgb(178, 142, 98);
+        if (l.contains("limestone") || l.contains("dolomite") || l.contains("carbonate") || l.contains("marl")) return rgb(190, 184, 168);
+        if (l.contains("shale") || l.contains("mud") || l.contains("clay") || l.contains("silt")) return rgb(122, 106, 90);
+        if (l.contains("alluv") || l.contains("sediment") || l.contains("gravel") || l.contains("sand") || l.contains("unconsolidated")) return rgb(166, 142, 96);
+        if (l.contains("schist") || l.contains("slate") || l.contains("phyllite") || l.contains("metamorph")) return rgb(112, 108, 102);
+        return fallback;
+    }
+
+    /** The bedrock colour on an RK x RK grid over the ground area (Macrostrat), the soil colour where a sample fails. */
+    private static int[][] rockGrid(double lat, double lon, int soil) {
+        final int[][] out = new int[RK * RK][1];
+        for (int[] o : out) o[0] = soil;
+        try {
+            final double cl = Math.cos(Math.toRadians(lat));
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(8);
+            for (int j = 0; j < RK; j++) for (int i = 0; i < RK; i++) {
+                final int jj = j, ii = i;
+                ex.execute(() -> {
+                    try {
+                        double e = (ii / (RK - 1.0) - 0.5) * 2 * REL_KM * 0.9, nn = (0.5 - jj / (RK - 1.0)) * 2 * REL_KM * 0.9;
+                        String tx = Geo.rockText(lat + nn / 111.2, lon + e / (111.2 * cl));
+                        out[jj * RK + ii][0] = rockColour(tx, soil);
+                    } catch (Throwable ignored) { }
+                });
+            }
+            ex.shutdown();
+            ex.awaitTermination(25, java.util.concurrent.TimeUnit.SECONDS);
+            ex.shutdownNow();
+        } catch (Throwable ignored) { }
+        return out;
     }
 
     private void parsePeaks(String js, List<Pk> all) throws Exception {
@@ -354,7 +447,7 @@ final class PanoData {
             o.writeInt(d.glow.size());
             for (double[] g : d.glow) { o.writeDouble(g[0]); o.writeDouble(g[1]); o.writeDouble(g[2]); }
             o.writeInt(d.relShade == null ? 0 : d.relShade.length);
-            if (d.relShade != null) { o.write(d.relShade); o.write(d.relH); }
+            if (d.relShade != null) { o.write(d.relShade); for (int v : d.relCol) o.writeInt(v); }
             o.writeInt(d.feats.size());
             for (Object[] f2 : d.feats) { o.writeUTF((String) f2[0]); o.writeDouble((Double) f2[1]); o.writeDouble((Double) f2[2]); o.writeChar((Character) f2[3]); }
         } catch (Throwable ignored) { }
@@ -377,7 +470,7 @@ final class PanoData {
             int ng = in.readInt();
             for (int i = 0; i < ng; i++) d.glow.add(new double[]{in.readDouble(), in.readDouble(), in.readDouble()});
             int nr = in.readInt();
-            if (nr == RN * RN) { d.relShade = new byte[nr]; d.relH = new byte[nr]; in.readFully(d.relShade); in.readFully(d.relH); }
+            if (nr == RN * RN) { d.relShade = new byte[nr]; d.relCol = new int[nr]; in.readFully(d.relShade); for (int i = 0; i < nr; i++) d.relCol[i] = in.readInt(); }
             int nf = in.readInt();
             for (int i = 0; i < nf; i++) d.feats.add(new Object[]{in.readUTF(), in.readDouble(), in.readDouble(), in.readChar()});
             return d;

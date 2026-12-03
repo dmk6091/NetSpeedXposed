@@ -61,6 +61,8 @@ final class SkyScene {
     }
 
     /** The cards alone on a transparent picture, for the 360 live wallpaper to lay over its moving view. */
+    static volatile int cardAlpha = 125;     // how solid the card backgrounds are (the 360 wallpaper makes them softer)
+
     static Bitmap cardsBitmap(int w, int h, double lat, double lon) {
         long ms = System.currentTimeMillis();
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -1051,7 +1053,7 @@ final class SkyScene {
 
     private static void drawChip(Canvas cv, float x, float y, float w, float h, String a, String b, int col) {
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(Color.argb(125, 8, 14, 30)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
+        bg.setColor(Color.argb(cardAlpha, 8, 14, 30)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
         bg.setStyle(Paint.Style.STROKE); bg.setStrokeWidth(1.6f); bg.setColor(Color.argb(80, 255, 255, 255)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
         Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG); dot.setColor(col);
         boolean two = b != null && !b.isEmpty();
@@ -1070,7 +1072,7 @@ final class SkyScene {
     /** The tall rock card: name, plain words and age, then Then / Now / Fact lines. */
     private static void drawRockCard(Canvas cv, float x, float y, float w, float h, String[] rk) {
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(Color.argb(125, 8, 14, 30)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
+        bg.setColor(Color.argb(cardAlpha, 8, 14, 30)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
         bg.setStyle(Paint.Style.STROKE); bg.setStrokeWidth(1.6f); bg.setColor(Color.argb(80, 255, 255, 255)); cv.drawRoundRect(new RectF(x, y, x + w, y + h), 24, 24, bg);
         Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG); dot.setColor(0xFFB08460);
         cv.drawCircle(x + 26, y + 26, 9, dot);

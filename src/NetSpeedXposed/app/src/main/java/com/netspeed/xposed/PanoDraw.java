@@ -243,7 +243,7 @@ final class PanoDraw {
             p.setAlpha(255);
         }
 
-        if (ground3d && d.relShade != null) {
+        if (ground3d && d.relShade != null && d.relCol != null) {
             cv.save();
             cv.clipRect(0, 0, W, yh + 2 * s);          // hills above the horizon stay; the land below it becomes the 3D ground
             ridges(cv, lt, sun.alt);
@@ -519,11 +519,13 @@ final class PanoDraw {
         int[] px = new int[n * n];
         for (int gy = 0; gy < n; gy++) for (int gx = 0; gx < n; gx++) {
             int i = gy * n + gx;
-            int g = (int) (0.8 * (d.relShade[i] & 255) + 0.2 * (d.relH[i] & 255));
+            int cc = d.relCol[i];
+            float lit = 0.62f + 0.75f * ((d.relShade[i] & 255) / 255f);
+            int cr = Math.min(255, (int) (((cc >> 16) & 255) * lit)), cg = Math.min(255, (int) (((cc >> 8) & 255) * lit)), cb2 = Math.min(255, (int) ((cc & 255) * lit));
             double ex = ((gx + 0.5) / n - 0.5) * 2, ny = (0.5 - (gy + 0.5) / n) * 2, rr = Math.hypot(ex, ny);
             double t = Math.max(0, Math.min(1, (rr - 0.55) / 0.45));
             int a = (int) (255 * (1 - t * t * (3 - 2 * t)));
-            px[i] = (a << 24) | (g << 16) | (g << 8) | g;
+            px[i] = (a << 24) | (cr << 16) | (cg << 8) | cb2;
         }
         reliefBmp = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888);
     }
@@ -531,7 +533,7 @@ final class PanoDraw {
     private void ground(Canvas cv, float yh, float lt) {
         gFF = 0.898f * W; gKK = 2.662f * H;
         int[] nb = {Color.rgb(11, 13, 24), Color.rgb(22, 30, 54), Color.rgb(24, 34, 60)};
-        int[] db = {Color.rgb(48, 64, 56), Color.rgb(76, 94, 62), Color.rgb(44, 40, 24)};
+        int[] db = {Color.rgb(92, 82, 66), Color.rgb(104, 92, 72), Color.rgb(60, 50, 36)};
         int base = lerp(nb[0], db[0], lt), mid = lerp(nb[1], db[1], lt), tint = lerp(nb[2], db[2], lt);
         // base colour under the picture, a little lighter towards you
         p.setShader(new LinearGradient(0, yh, 0, H, base, lerp(base, mid, 0.7f), Shader.TileMode.CLAMP));
@@ -548,11 +550,12 @@ final class PanoDraw {
             v[k++] = q[0]; v[k++] = q[1];
         }
         float night = 1 - lt;
+        float dr = 0.34f + 0.64f * lt, dg = 0.38f + 0.60f * lt, db2 = 0.58f + 0.38f * lt;       // night: dim and blue
         float[] cmv = {
-                2f * Color.red(tint) / 255f, 0, 0, 0, Color.red(mid) - Color.red(tint),
-                0, 2f * Color.green(tint) / 255f, 0, 0, Color.green(mid) - Color.green(tint),
-                0, 0, 2f * Color.blue(tint) / 255f, 0, Color.blue(mid) - Color.blue(tint),
-                0, 0, 0, 0.85f - 0.05f * lt, 0};
+                dr, 0, 0, 0, 0,
+                0, dg, 0, 0, 0,
+                0, 0, db2, 0, 6f * night,
+                0, 0, 0, 0.94f, 0};
         Paint mp = new Paint(Paint.FILTER_BITMAP_FLAG);
         mp.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(cmv)));
         cv.save();
@@ -561,7 +564,7 @@ final class PanoDraw {
         cv.restore();
         // mist where the ground meets the horizon
         int mc = lerp(Color.rgb(24, 30, 52), Color.rgb(150, 168, 170), lt);
-        p.setShader(new LinearGradient(0, yh, 0, yh + 190 * s, Color.argb(255, Color.red(base), Color.green(base), Color.blue(base)), Color.argb(0, Color.red(base), Color.green(base), Color.blue(base)), Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0, yh, 0, yh + 190 * s, Color.argb(235, Color.red(mc), Color.green(mc), Color.blue(mc)), Color.argb(0, Color.red(mc), Color.green(mc), Color.blue(mc)), Shader.TileMode.CLAMP));
         cv.drawRect(0, yh, W, yh + 190 * s, p);
         p.setShader(null);
         // grid: distance arcs and bearing lines
@@ -587,8 +590,8 @@ final class PanoDraw {
             char kind = (char) q[5];
             float x = q[0], y = q[1], lx = q[2], ly2 = q[3];
             p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeWidth(5.5f * s); p.setColor(Color.argb(110, 4, 8, 18)); cv.drawLine(x, y + 6 * s, lx, ly2 - 4 * s, p);
-            p.setStrokeWidth(2.6f * s); p.setColor(Color.argb(215, Color.red(col), Color.green(col), Color.blue(col))); cv.drawLine(x, y + 6 * s, lx, ly2 - 4 * s, p);
+            p.setStrokeWidth(3.6f * s); p.setColor(Color.argb(70, 4, 8, 18)); cv.drawLine(x, y + 6 * s, lx, ly2 - 4 * s, p);
+            p.setStrokeWidth(1.5f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col))); cv.drawLine(x, y + 6 * s, lx, ly2 - 4 * s, p);
             p.setStrokeWidth(2.4f * s); p.setColor(Color.argb(230, Color.red(col), Color.green(col), Color.blue(col)));
             cv.drawOval(new RectF(x - 18 * s, y - 7 * s, x + 18 * s, y + 7 * s), p);
             p.setStrokeCap(Paint.Cap.BUTT);

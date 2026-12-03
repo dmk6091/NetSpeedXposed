@@ -118,7 +118,8 @@ public class PanoWallpaper extends WallpaperService {
                     try {
                         double[] p = DayNight.loc(c);
                         SkyScene.prepare(c, p[0], p[1]);
-                        cards = SkyScene.cardsBitmap(w, hh, p[0], p[1]);
+                        SkyScene.cardAlpha = 52;
+                        try { cards = SkyScene.cardsBitmap(w, hh, p[0], p[1]); } finally { SkyScene.cardAlpha = 125; }
                         cardsAt = System.currentTimeMillis();
                     } catch (Throwable ignored) { }
                     loadingCards = false;
