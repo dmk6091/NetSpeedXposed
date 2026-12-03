@@ -31,7 +31,7 @@ final class PlaceInfo {
     /** Worker thread. Never null; fields are empty when nothing is known. */
     static Info lookup(Context c, SharedPreferences sp, double lat, double lon) {
         Info in = new Info();
-        String key = String.format(Locale.US, "v2:%.2f,%.2f", Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0);   // about 1 km cells (it was 5 km, so a village you had passed named the next ones)
+        String key = String.format(Locale.US, "v3:%.2f,%.2f", Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0);   // about 1 km cells (it was 5 km, so a village you had passed named the next ones)
         try {
             String cached = sp.getString("plKey", "");
             if (key.equals(cached) && System.currentTimeMillis() - sp.getLong("plAt", 0) < 5L * 86400_000L) {
@@ -55,7 +55,7 @@ final class PlaceInfo {
     private static void fetch(Info in, double lat, double lon) {
         try {
             java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(String.format(Locale.US,
-                    "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&addressdetails=1&accept-language=en&lat=%.5f&lon=%.5f", lat, lon)).openConnection();
+                    "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=en&lat=%.5f&lon=%.5f", lat, lon)).openConnection();
             h.setConnectTimeout(8000); h.setReadTimeout(10000);
             h.setRequestProperty("User-Agent", "FieldAtlas/1.0 (personal wallpaper)");
             if (h.getResponseCode() != 200) return;
