@@ -1216,5 +1216,10 @@ final class SkyScene {
             else drawChip(cv, 150, rockY, 780, chipH, rk[0], rk[1], 0xFFB08460);
         }
         if (hasPlace) drawChip(cv, 150, placeY, 780, chipH, pi.where(), placeLine.isEmpty() ? pi.ground() : placeLine, 0xFF78B45A);
+        if (hasPlace && !PlaceInfo.why.isEmpty()) {
+            Paint wp = new Paint(Paint.ANTI_ALIAS_FLAG); wp.setColor(Color.argb(170, 190, 198, 225)); wp.setTextSize(15);
+            String w2 = PlaceInfo.why; fit(wp, w2, 780 - 20, 9);
+            cv.drawText(w2, 160, placeY + chipH + 22, wp);
+        }
     }
 }

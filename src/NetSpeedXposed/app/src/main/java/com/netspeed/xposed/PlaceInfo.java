@@ -87,6 +87,8 @@ final class PlaceInfo {
 
     /** Closest named village, hamlet, suburb or town within 4 km (OpenStreetMap), or null. */
     private static volatile boolean nearFailed;
+    /** Why the place card has the name it has (shown small under the card while we are sorting out the village name). */
+    static volatile String why = "";
 
     private static String nearestPlace(double lat, double lon) {
         nearFailed = false;
@@ -104,8 +106,9 @@ final class PlaceInfo {
                 double d = dx * dx + dy * dy;
                 if (d < bd) { bd = d; best = nm; }
             }
+            why = "name: " + (best == null ? "no village within 4 km" : "nearest village " + best + " (" + Math.round(Math.sqrt(bd) * 1000) + " m)");
             return best;
-        } catch (Throwable t) { nearFailed = true; return null; }
+        } catch (Throwable t) { nearFailed = true; why = "name: village lookup failed - " + String.valueOf(t.getMessage()); return null; }
     }
 
     private static String tidy(String s, String... words) {
