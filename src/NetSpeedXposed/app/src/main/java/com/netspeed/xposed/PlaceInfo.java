@@ -37,7 +37,7 @@ final class PlaceInfo {
             if (key.equals(cached) && System.currentTimeMillis() - sp.getLong("plAt", 0) < 5L * 86400_000L) {
                 in.name = sp.getString("plName", ""); in.sub = sp.getString("plSub", ""); in.district = sp.getString("plDist", ""); in.state = sp.getString("plState", "");
             } else {
-                nearFailed = false;
+                nearFailed = false; why = "";
                 fetch(in, lat, lon);
                 if (!in.state.isEmpty() && nearFailed) { /* shown now, asked again next time */ }
                 else if (!in.state.isEmpty())
