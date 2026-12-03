@@ -1165,9 +1165,9 @@ final class SkyScene {
         boolean hasPlace = pi != null && !pi.where().isEmpty();
         float bottom = hasPlace ? placeY : placeY + chipH;
         boolean hasUv = isDay && !Float.isNaN(uv) && uv >= 1f;
-        boolean hasRock = rk != null && !hasUv;      // when the UV card is up it keeps the room
+        boolean hasRock = rk != null;                // with the UV card up the rock card shows as a short card under it
         float rockY = bottom - rockH - 8;
-        float uvY = (hasPlace ? placeY : placeY + chipH) - row - 8;
+        float uvY = (hasRock ? rockY : hasPlace ? placeY : placeY + chipH) - row - 8;
         float endY = (hasUv ? uvY : hasRock ? rockY : bottom) - 8;
         int rows = (ch.size() + 1) / 2;
         float y0 = endY - rows * row;
