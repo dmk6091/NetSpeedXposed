@@ -31,14 +31,16 @@ final class PlaceInfo {
     /** Worker thread. Never null; fields are empty when nothing is known. */
     static Info lookup(Context c, SharedPreferences sp, double lat, double lon) {
         Info in = new Info();
-        String key = String.format(Locale.US, "v4:%.2f,%.2f", Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0);   // about 1 km cells (it was 5 km, so a village you had passed named the next ones)
+        String key = String.format(Locale.US, "v5:%.2f,%.2f", Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0);   // about 1 km cells (it was 5 km, so a village you had passed named the next ones)
         try {
             String cached = sp.getString("plKey", "");
             if (key.equals(cached) && System.currentTimeMillis() - sp.getLong("plAt", 0) < 5L * 86400_000L) {
                 in.name = sp.getString("plName", ""); in.sub = sp.getString("plSub", ""); in.district = sp.getString("plDist", ""); in.state = sp.getString("plState", "");
             } else {
+                nearFailed = false;
                 fetch(in, lat, lon);
-                if (!in.state.isEmpty())
+                if (!in.state.isEmpty() && nearFailed) { /* shown now, asked again next time */ }
+                else if (!in.state.isEmpty())
                     sp.edit().putString("plKey", key).putLong("plAt", System.currentTimeMillis()).putString("plName", in.name).putString("plSub", in.sub)
                             .putString("plDist", in.district).putString("plState", in.state).apply();
                 else {   // offline: last known place if it is close, else guess the state box
@@ -84,18 +86,13 @@ final class PlaceInfo {
     }
 
     /** Closest named village, hamlet, suburb or town within 4 km (OpenStreetMap), or null. */
+    private static volatile boolean nearFailed;
+
     private static String nearestPlace(double lat, double lon) {
+        nearFailed = false;
         try {
-            String q = String.format(Locale.US, "[out:json][timeout:15];node[\"place\"~\"^(village|hamlet|suburb|town|locality)$\"][\"name\"](around:4000,%.5f,%.5f);out;", lat, lon);
-            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("https://overpass-api.de/api/interpreter?data=" + java.net.URLEncoder.encode(q, "UTF-8")).openConnection();
-            h.setConnectTimeout(8000); h.setReadTimeout(15000);
-            h.setRequestProperty("User-Agent", "FieldAtlas/1.0 (personal wallpaper)");
-            if (h.getResponseCode() != 200) return null;
-            StringBuilder sb = new StringBuilder();
-            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream(), "UTF-8"))) {
-                String ln; while ((ln = r.readLine()) != null) sb.append(ln);
-            }
-            org.json.JSONArray el = new org.json.JSONObject(sb.toString()).getJSONArray("elements");
+            String q = String.format(Locale.US, "[out:json][timeout:20];node[\"place\"~\"^(village|hamlet|suburb|town|locality)$\"][\"name\"](around:4000,%.5f,%.5f);out;", lat, lon);
+            org.json.JSONArray el = new org.json.JSONObject(Geo.overpass(q, 25_000)).getJSONArray("elements");
             String best = null; double bd = 1e18;
             for (int i = 0; i < el.length(); i++) {
                 org.json.JSONObject e = el.getJSONObject(i);
@@ -108,7 +105,7 @@ final class PlaceInfo {
                 if (d < bd) { bd = d; best = nm; }
             }
             return best;
-        } catch (Throwable t) { return null; }
+        } catch (Throwable t) { nearFailed = true; return null; }
     }
 
     private static String tidy(String s, String... words) {
