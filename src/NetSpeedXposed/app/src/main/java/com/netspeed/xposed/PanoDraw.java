@@ -33,7 +33,9 @@ final class PanoDraw {
     /** Real elevation angle to the shown one: stretched VEX times, but soft-capped so a close hill cannot fill the sky. */
     private double vx(double a) {
         if (a <= 0) return a * VEX;
-        return vexMax * Math.tanh(a * VEX / vexMax);
+        final double A0 = 0.8, S = 1.5;                       // straight 6x up to 0.8 degrees, then it eases off (log) so close hills keep their shape
+        if (a <= A0) return a * VEX;
+        return A0 * VEX + VEX * S * Math.log(1 + (a - A0) / S);
     }
     private static final double LAT_FALLBACK = 18.65;
 
@@ -195,7 +197,6 @@ final class PanoDraw {
         float lt = (float) Math.max(0, Math.min(1, (sun.alt + 10) / 16.0));
         float lit = (float) Math.max(0, Math.min(1, (sun.alt + 8) / 14.0));
         float yh = py(0);
-        vexMax = Math.max(7f, Math.min(24f, (yh - topLimit) / ppd - 5.4f));
 
         // sky
         int[] sc = sky(sun.alt);
@@ -965,7 +966,7 @@ final class PanoDraw {
                 if (angShown < k.ang) angShown = k.ang;
             }
             float y = H * hf - (float) ((vx(angShown) - pitch) * ppd);
-            if (y < topLimit || y > H) continue;
+            if (y < topLimit - 50 * s || y > H) continue;
             boolean sel = k == selected;
             String sub = String.format(java.util.Locale.US, k.behind ? "%,d m · %.0f km · behind a ridge" : "%,d m · %.0f km", k.ele, k.km);
             tp.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); tp.setTextSize(25 * s);
@@ -980,20 +981,33 @@ final class PanoDraw {
                 RectF c = new RectF(x0, top, x0 + w, top + 52 * s);
                 if (!hits(placed, c)) { r = c; break; }
             }
+            boolean inside = false;
+            if (r == null) {       // no room above (a close, tall hill): put the name just under the top, inside the hill
+                float yh0 = py(0);
+                for (int lv = 0; lv < 3; lv++) {
+                    float top = y + (18 + lv * 60) * s;
+                    if (top + 52 * s > yh0) break;
+                    float x0 = Math.min(x + 4 * s, W - w - 8 * s);
+                    RectF c = new RectF(x0, top, x0 + w, top + 52 * s);
+                    if (!hits(placed, c)) { r = c; inside = true; break; }
+                }
+            }
             if (r == null) continue;
             placed.add(new RectF(r.left - 4 * s, r.top, r.right + 4 * s, r.bottom + 4 * s));
+            if (inside) placed.add(new RectF(x - 4 * s, y, x + 4 * s, r.top)); else
             placed.add(new RectF(x - 4 * s, r.bottom, x + 4 * s, y));          // keep other names off this leader line
             shown++;
-            int line = lt > 0.55f ? Color.rgb(30, 40, 62) : Color.rgb(210, 214, 235);
+            int line = lt > 0.55f && !inside ? Color.rgb(30, 40, 62) : Color.rgb(210, 214, 235);
             p.setColor(sel ? Color.rgb(255, 190, 110) : line);
             p.setStrokeWidth(Math.max(1.5f, 1.8f * s));
-            cv.drawLine(x, y, x, r.bottom, p);
+            cv.drawLine(x, y, x, inside ? r.top : r.bottom, p);
             p.setColor(sel ? Color.rgb(255, 170, 90) : Color.rgb(255, 160, 70));
             if (k.behind) {
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1.8f, 2.2f * s)); cv.drawCircle(x, y, 6 * s, p); p.setStyle(Paint.Style.FILL);
             } else cv.drawCircle(x, y, 5 * s, p);
-            int c1 = sel ? (lt > 0.55f ? Color.rgb(150, 70, 0) : Color.rgb(255, 205, 130)) : (lt > 0.55f ? Color.rgb(18, 26, 44) : Color.rgb(235, 238, 250));
-            int c2 = lt > 0.55f ? Color.rgb(36, 50, 78) : Color.rgb(172, 180, 208);
+            boolean darkTxt = lt > 0.55f && !inside;
+            int c1 = sel ? (darkTxt ? Color.rgb(150, 70, 0) : Color.rgb(255, 205, 130)) : (darkTxt ? Color.rgb(18, 26, 44) : Color.rgb(235, 238, 250));
+            int c2 = darkTxt ? Color.rgb(36, 50, 78) : Color.rgb(172, 180, 208);
             text(cv, k.name, r.left, r.top + 24 * s, 25 * s, true, c1, Paint.Align.LEFT, lt);
             text(cv, sub, r.left, r.top + 48 * s, 19 * s, false, c2, Paint.Align.LEFT, lt);
             RectF hb = new RectF(Math.min(r.left, x - 22 * s), r.top, Math.max(r.right, x + 22 * s), y + 20 * s);

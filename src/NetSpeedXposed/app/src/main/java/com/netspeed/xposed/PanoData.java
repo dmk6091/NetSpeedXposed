@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PanoData {
     static final int N = 720;                       // 0.5 degree steps all round
     static final int BANDS = 3;                     // near 0-6 km, middle 6-20 km, far 20-60 km
-    static final int VER = 9;
+    static final int VER = 10;
     static final int RN = 192;                      // the ground picture: RN x RN cells
     static final float REL_KM = 24f;                // ... covering this far in each direction
 
@@ -355,6 +355,49 @@ final class PanoData {
         } catch (Throwable ignored) { }
     }
 
+    /** Clear summits in the ground itself that no map names (the map data misses many hills): the highest points around, shown as "Unnamed summit". */
+    private void addSummits(List<Pk> all, double lat, double lon) {
+        try {
+            double cl = Math.cos(Math.toRadians(lat));
+            final double step = 0.12, R = 9.0;
+            int n = (int) (2 * R / step);
+            float[] g = new float[n * n];
+            for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+                float v = elev(lat + (R - j * step) / 111.2, lon + (i * step - R) / (111.2 * cl));
+                g[j * n + i] = Float.isNaN(v) ? -9999f : v;
+            }
+            int rr = 10;                                       // about 1.2 km
+            List<Pk> cand = new ArrayList<>();
+            for (int j = rr; j < n - rr; j += 2) for (int i = rr; i < n - rr; i += 2) {
+                float h = g[j * n + i];
+                if (h < -9000) continue;
+                boolean top = true;
+                float ringMax = -9999f, ringMin = 9999f;
+                for (int a = 0; a < 16 && top; a++) {
+                    double th = a * Math.PI / 8;
+                    float v = g[(j + (int) Math.round(rr * Math.sin(th))) * n + i + (int) Math.round(rr * Math.cos(th))];
+                    if (v < -9000) continue;
+                    if (v >= h) top = false;
+                    ringMax = Math.max(ringMax, v); ringMin = Math.min(ringMin, v);
+                }
+                if (!top || h - ringMax < 15) continue;     // must stand above everything 1.2 km round
+                if (h - ringMin < 70) continue;             // and rise at least 70 m on some side
+                // true local top: highest cell within 5 cells
+                boolean best = true;
+                for (int dj = -5; dj <= 5 && best; dj++) for (int di = -5; di <= 5; di++) if (g[(j + dj) * n + i + di] > h) { best = false; break; }
+                if (!best) continue;
+                Pk p = new Pk();
+                p.name = "Unnamed summit";
+                p.lat = lat + (R - j * step) / 111.2; p.lon = lon + (i * step - R) / (111.2 * cl); p.ele = Math.round(h);
+                boolean near = false;
+                for (Pk o : all) if (dist(o.lat, o.lon, p.lat, p.lon) < 1.0) { near = true; break; }
+                if (!near) cand.add(p);
+            }
+            cand.sort((a, b) -> Integer.compare(b.ele, a.ele));
+            for (int i = 0; i < Math.min(8, cand.size()); i++) all.add(cand.get(i));
+        } catch (Throwable ignored) { }
+    }
+
     private void loadPeaks(Context c, double lat, double lon, double eye, double REFF) {
         List<Pk> all = new ArrayList<>();
         try {
@@ -379,6 +422,7 @@ final class PanoData {
             for (Pk o : all) if (dist(o.lat, o.lon, p.lat, p.lon) < 2.0 || o.name.equalsIgnoreCase(p.name)) { dup = true; break; }
             if (!dup) all.add(p);
         }
+        addSummits(all, lat, lon);
         double cl = Math.cos(Math.toRadians(lat));
         for (Pk p : all) {
             p.km = dist(lat, lon, p.lat, p.lon);
