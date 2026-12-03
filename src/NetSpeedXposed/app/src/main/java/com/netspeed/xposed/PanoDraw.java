@@ -580,8 +580,35 @@ final class PanoDraw {
         groundPlaces(cv, yh, lt);
     }
 
+    /** The pins and the lines from them to their name cards; the wallpaper calls this after laying the info cards, so they stay visible. */
+    void drawPins(Canvas cv) {
+        for (float[] q : pinL) {
+            int col = (int) q[4];
+            char kind = (char) q[5];
+            float x = q[0], y = q[1], lx = q[2], ly2 = q[3];
+            p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(5.5f * s); p.setColor(Color.argb(110, 4, 8, 18)); cv.drawLine(x, y + 6 * s, lx, ly2 - 4 * s, p);
+            p.setStrokeWidth(2.6f * s); p.setColor(Color.argb(215, Color.red(col), Color.green(col), Color.blue(col))); cv.drawLine(x, y + 6 * s, lx, ly2 - 4 * s, p);
+            p.setStrokeWidth(2.4f * s); p.setColor(Color.argb(230, Color.red(col), Color.green(col), Color.blue(col)));
+            cv.drawOval(new RectF(x - 18 * s, y - 7 * s, x + 18 * s, y + 7 * s), p);
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStyle(Paint.Style.FILL);
+            for (int pass = 0; pass < 2; pass++) {
+                float g = pass == 0 ? 3f * s : 0f;
+                p.setColor(pass == 0 ? Color.argb(190, 4, 8, 18) : col);
+                if (kind == 's') { Path tri = new Path(); tri.moveTo(x, y + g); tri.lineTo(x - 12 * s - g, y - 24 * s - g); tri.lineTo(x + 12 * s + g, y - 24 * s - g); tri.close(); cv.drawPath(tri, p); }
+                else if (kind == 'w' || kind == 'l' || kind == 'r' || kind == 'f') cv.drawOval(new RectF(x - 16 * s - g, y - 14 * s - g, x + 16 * s + g, y + g), p);
+                else if (kind == 'd') cv.drawRect(x - 9 * s - g, y - 9 * s - g, x + 9 * s + g, y + 9 * s + g, p);
+                else cv.drawCircle(x, y - 8 * s, 8 * s + g, p);
+            }
+        }
+    }
+
     /** Pins on the ground at their true place and hanging name cards under the info cards. */
+    private final List<float[]> pinL = new ArrayList<>();   // {x, y, label x, label y, colour, kind} of the pins, drawn later on top of the info cards
+
     private void groundPlaces(Canvas cv, float yh, float lt) {
+        pinL.clear();
         List<Object[]> all = new ArrayList<>();                  // {name, az, km, kind}
         for (Object[] t : townList()) all.add(new Object[]{t[0], t[1], t[2], ((String) t[0]).toLowerCase(java.util.Locale.ROOT).contains("dam") ? 'd' : 't'});
         double la0 = d.lat, lo0 = d.lon, cl0 = Math.cos(Math.toRadians(la0));
@@ -638,16 +665,7 @@ final class PanoDraw {
             float x = (Float) o[4], y = (Float) o[5];
             float cw = cws[i], lx = cx + cw / 2;
             cx += cw + gap;
-            // pin on the ground
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col)));
-            cv.drawOval(new RectF(x - 18 * s, y - 7 * s, x + 18 * s, y + 7 * s), p);
-            p.setColor(Color.argb(46, Color.red(col), Color.green(col), Color.blue(col)));
-            cv.drawLine(x, y + 8 * s, lx, ly - 6 * s, p);
-            p.setStyle(Paint.Style.FILL); p.setColor(col);
-            if (kind == 's') { Path tri = new Path(); tri.moveTo(x, y); tri.lineTo(x - 12 * s, y - 24 * s); tri.lineTo(x + 12 * s, y - 24 * s); tri.close(); cv.drawPath(tri, p); }
-            else if (kind == 'w' || kind == 'l' || kind == 'r' || kind == 'f') { cv.drawOval(new RectF(x - 16 * s, y - 14 * s, x + 16 * s, y), p); }
-            else if (kind == 'd') cv.drawRect(x - 9 * s, y - 9 * s, x + 9 * s, y + 9 * s, p);
-            else cv.drawCircle(x, y - 8 * s, 8 * s, p);
+            pinL.add(new float[]{x, y, lx, ly, col, kind});
             // hanging card
             RectF r = new RectF(lx - cw / 2, ly, lx + cw / 2, ly + 60 * s);
             p.setColor(Color.argb(lt > 0.5f ? 150 : 175, 8, 14, 30)); cv.drawRoundRect(r, 18 * s, 18 * s, p);

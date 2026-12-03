@@ -171,6 +171,7 @@ public class PanoWallpaper extends WallpaperService {
                         cv.drawBitmap(cb, 0, 0, null);
                         cv.restore();
                     }
+                    d.drawPins(cv);
                 }
             } catch (Throwable ignored) {
             } finally {
