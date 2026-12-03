@@ -27,7 +27,10 @@ public class PanoWallpaper extends WallpaperService {
         private HandlerThread ht;
         private Handler h;
         private SensorManager sm;
-        private Sensor rot;
+        private Sensor rot, acs, mgs;
+        private final float[] accV = new float[3], magV = new float[3];
+        private boolean haveAcc, haveMag;
+        private float amHead = -1f, rvHead = -1f;
         private boolean vis;
         private int W = 1080, H = 2280;
         private volatile PanoDraw pd;
@@ -57,6 +60,8 @@ public class PanoWallpaper extends WallpaperService {
             h = new Handler(ht.getLooper());
             sm = getSystemService(SensorManager.class);
             rot = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+            acs = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            mgs = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
         }
 
         @Override
@@ -73,6 +78,8 @@ public class PanoWallpaper extends WallpaperService {
             if (h == null) return;
             if (visible) {
                 if (rot != null) sm.registerListener(this, rot, SensorManager.SENSOR_DELAY_GAME, h);
+                if (acs != null) sm.registerListener(this, acs, SensorManager.SENSOR_DELAY_GAME, h);
+                if (mgs != null) sm.registerListener(this, mgs, SensorManager.SENSOR_DELAY_GAME, h);
                 h.removeCallbacks(tick);
                 h.post(tick);
             } else {
@@ -129,8 +136,25 @@ public class PanoWallpaper extends WallpaperService {
 
         @Override
         public void onSensorChanged(SensorEvent e) {
-            if (e.sensor.getType() != Sensor.TYPE_ROTATION_VECTOR) return;
-            float[] o = PanoDraw.orient(e.values, decl);
+            int ty = e.sensor.getType();
+            float[] o = null;
+            if (ty == Sensor.TYPE_ACCELEROMETER) {
+                for (int i = 0; i < 3; i++) accV[i] = haveAcc ? accV[i] + (e.values[i] - accV[i]) * 0.15f : e.values[i];
+                haveAcc = true; return;
+            } else if (ty == Sensor.TYPE_MAGNETIC_FIELD) {
+                for (int i = 0; i < 3; i++) magV[i] = haveMag ? magV[i] + (e.values[i] - magV[i]) * 0.15f : e.values[i];
+                haveMag = true;
+                if (!haveAcc) return;
+                float[] a = PanoDraw.orientAm(accV, magV, decl);
+                if (a == null) return;
+                amHead = a[0];
+                o = a;   // the plain compass is the one that drives the view
+            } else if (ty == Sensor.TYPE_ROTATION_VECTOR) {
+                float[] r = PanoDraw.orient(e.values, decl);
+                rvHead = r[0];
+                if (haveMag && haveAcc) return;   // only used when the plain compass is missing
+                o = r;
+            } else return;
             if (!gotSensor) { head = o[0]; pit = o[1]; gotSensor = true; }
             else {
                 head = (float) ((head + PanoDraw.wrap(o[0] - head) * 0.3 + 360) % 360);
@@ -161,7 +185,7 @@ public class PanoWallpaper extends WallpaperService {
                     d.full = false; d.ground3d = true; d.cons = true; d.ghostLimit = H * 0.49f; d.pillY = -1f; d.selBody = null;
                     float hd = gotSensor ? head : 180f;
                     float pt = Math.max(-6f, Math.min(90f, gotSensor ? pit : 0f));
-                    String hint = "Facing " + PanoDraw.compass(hd) + " " + Math.round(hd) + "°";
+                    String hint = "Facing " + PanoDraw.compass(hd) + " " + Math.round(hd) + "°" + (rvHead >= 0 && amHead >= 0 ? "  (fused " + Math.round(rvHead) + "°)" : "");
                     d.render(cv, W, H, drawAt, lat, lon, hd, pt, 0.47f, H * 0.31f + 110f * W / 1080f, H * 0.31f, 6, hint);
                     Bitmap cb = cards;
                     if (cb != null) {   // the old lock picture was shown about 1.3x zoomed by Android; keep the cards the same size

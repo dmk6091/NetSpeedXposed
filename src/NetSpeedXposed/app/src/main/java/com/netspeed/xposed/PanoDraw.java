@@ -135,6 +135,17 @@ final class PanoDraw {
     static float[] orient(float[] rotVec, float declination) {
         float[] R = new float[9];
         SensorManager.getRotationMatrixFromVector(R, rotVec);
+        return orientR(R, declination);
+    }
+
+    /** Same, from a plain accelerometer + compass reading (no gyro fusion), which can disagree with the fused sensor. */
+    static float[] orientAm(float[] acc, float[] mag, float declination) {
+        float[] R = new float[9];
+        if (!SensorManager.getRotationMatrix(R, null, acc, mag)) return null;
+        return orientR(R, declination);
+    }
+
+    static float[] orientR(float[] R, float declination) {
         double e = -R[2], n = -R[5], u = -R[8];
         double pitch = Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, u))));
         double hx = e, hy = n;
