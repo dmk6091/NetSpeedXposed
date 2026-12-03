@@ -1098,8 +1098,8 @@ final class SkyScene {
         t.setColor(Color.WHITE); t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); t.setTextSize(22);
         fit(t, rk[0], w - 62, 11);
         cv.drawText(rk[0], x + 46, y + 32, t);
-        String[] lab = {"", "Then  ", "Now  ", "Fact  "};
-        int[] lc = {0, 0xFFB8B8D0, 0xFFB8B8D0, 0xFFF0C88C};
+        String[] lab = {"", "Then  ", "Now  ", "Fact  ", "Soil  "};
+        int[] lc = {0, 0xFFB8B8D0, 0xFFB8B8D0, 0xFFF0C88C, 0xFF9CCB7E};
         float yy = y + 64;
         for (int i = 1; i < rk.length; i++) {
             String body = rk[i];
@@ -1175,8 +1175,15 @@ final class SkyScene {
         // layout, built upwards from the bottom so nothing runs under the system's charging line
         float placeY = 1604f, chipH = 76f, row = 84f;
         String[] rk = rockCard(rockNow);
+        try {   // soil and plants live on the tall rock card (the place card now shows GPS and SIM-tower areas)
+            PlaceInfo.Info pz = placeNow;
+            if (rk != null && rk.length > 2 && pz != null && !pz.ground().isEmpty()) {
+                rk = java.util.Arrays.copyOf(rk, rk.length + 1);
+                rk[rk.length - 1] = pz.ground();
+            }
+        } catch (Throwable ignored) { }
         boolean rich = rk != null && rk.length > 2 && !(isDay && !Float.isNaN(uv) && uv >= 1f);
-        int rockLines = rich ? 1 + 3 : 1;
+        int rockLines = rich ? rk.length - 1 : 1;
         float rockH = rich ? 46f + 27f * rockLines : chipH;
         if (rich) placeY += 50f;
         PlaceInfo.Info pi = placeNow;
