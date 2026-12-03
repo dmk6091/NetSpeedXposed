@@ -93,15 +93,14 @@ public class PanoWallpaper extends WallpaperService {
         private void ensure() {
             final Context c = getApplicationContext();
             long now = System.currentTimeMillis();
-            if (!loadingData && (pd == null ? now - dataTry > 60_000L : now - dataTry > 3_600_000L)) {
+            if (!loadingData && (pd == null ? now - dataTry > 60_000L : now - dataTry > 90_000L)) {   // moved? the check is cheap (the saved terrain is reused within 1.5 km)
                 loadingData = true; dataTry = now;
                 new Thread(() -> {
                     try {
                         double[] p = DayNight.loc(c);
                         lat = p[0]; lon = p[1];
                         PanoData dd = PanoData.load(c, lat, lon);
-                        PanoDraw n = new PanoDraw(dd);
-                        pd = n;
+                        if (pd == null || pd.d != dd) pd = new PanoDraw(dd);
                         status = "";
                         try { decl = new GeomagneticField((float) lat, (float) lon, dd.obsEle, System.currentTimeMillis()).getDeclination(); } catch (Throwable ignored) { }
                     } catch (Throwable t) {

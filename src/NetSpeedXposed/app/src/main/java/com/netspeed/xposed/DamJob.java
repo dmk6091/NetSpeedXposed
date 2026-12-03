@@ -71,13 +71,13 @@ public class DamJob extends JobService {
         SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         try {
             android.location.Location l = TowerDb.myLocation(c);
-            if (l == null) {   // the app in the background often cannot get a fresh fix; the status bar shares the one it has
+            if (l == null || System.currentTimeMillis() - l.getTime() > 120_000L) {   // the app in the background often cannot get a fresh fix; the status bar shares the one it has (use it if newer)
                 try {
                     String g = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_pos");
                     if (g != null) {
                         String[] a = g.split("\\|");
                         long at = Long.parseLong(a[2]);
-                        if (System.currentTimeMillis() - at < 30 * 60_000L) {
+                        if (System.currentTimeMillis() - at < 30 * 60_000L && (l == null || at > l.getTime())) {
                             double la = Double.parseDouble(a[0]), lo = Double.parseDouble(a[1]);
                             sp.edit().putFloat("lat", (float) la).putFloat("lon", (float) lo).putLong("fixAt", at).apply();
                             return new Object[]{la, lo, 0L, "position from the status bar"};
