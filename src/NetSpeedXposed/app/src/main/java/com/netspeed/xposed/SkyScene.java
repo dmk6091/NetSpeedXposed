@@ -783,7 +783,7 @@ final class SkyScene {
         String key = String.format(java.util.Locale.US, "rk1:%.2f,%.2f", Math.round(lat * 20) / 20.0, Math.round(lon * 20) / 20.0);   // about 5 km cells
         long now = System.currentTimeMillis();
         String txt = sp.getString("rkTxt", "");
-        if (key.equals(sp.getString("rkKey", "")) && now - sp.getLong("rkAt", 0) < (txt.isEmpty() ? 6 * 3600_000L : 30L * 86400_000L)) return txt;
+        if (key.equals(sp.getString("rkKey", "")) && now - sp.getLong("rkAt", 0) < (txt.isEmpty() ? 5 * 60_000L : 30L * 86400_000L)) return txt;
         String t = Geo.rockText(lat, lon);
         sp.edit().putString("rkKey", key).putString("rkTxt", t).putLong("rkAt", now).apply();
         return t;
