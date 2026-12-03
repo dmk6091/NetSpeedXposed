@@ -28,6 +28,13 @@ import java.util.Random;
  */
 final class PanoDraw {
     static final float VEX = 6f;
+    private float vexMax = 12f;       // the most a hill can rise on screen (degrees), so near hills still leave room for their names
+
+    /** Real elevation angle to the shown one: stretched VEX times, but soft-capped so a close hill cannot fill the sky. */
+    private double vx(double a) {
+        if (a <= 0) return a * VEX;
+        return vexMax * Math.tanh(a * VEX / vexMax);
+    }
     private static final double LAT_FALLBACK = 18.65;
 
     final PanoData d;
@@ -188,6 +195,7 @@ final class PanoDraw {
         float lt = (float) Math.max(0, Math.min(1, (sun.alt + 10) / 16.0));
         float lit = (float) Math.max(0, Math.min(1, (sun.alt + 8) / 14.0));
         float yh = py(0);
+        vexMax = Math.max(7f, Math.min(24f, (yh - topLimit) / ppd - 5.4f));
 
         // sky
         int[] sc = sky(sun.alt);
@@ -905,9 +913,9 @@ final class PanoDraw {
             boolean first = true;
             for (int x = -6; x <= W + 6; x += 6) {
                 double dAz0 = (x - W / 2.0) / ppd;
-                double ang = d.hzAt(b, heading + dAz0) * VEX;
+                double ang = vx(d.hzAt(b, heading + dAz0));
                 double dAz = (x - W / 2.0) / (ppd * Math.max(0.3, Math.cos(Math.toRadians(ang))));
-                ang = d.hzAt(b, heading + dAz) * VEX;
+                ang = vx(d.hzAt(b, heading + dAz));
                 float y = H * hf - (float) ((ang - pitch) * ppd);
                 if (y < minY) minY = y;
                 if (first) { path.moveTo(x, y); first = false; } else path.lineTo(x, y);
@@ -950,7 +958,7 @@ final class PanoDraw {
             double da = wrap(k.az - heading);
             float x = (float) (W / 2.0 + da * ppd);
             if (x < -10 || x > W + 10) continue;
-            float y = H * hf - (float) ((k.ang * VEX - pitch) * ppd);
+            float y = H * hf - (float) ((vx(k.ang) - pitch) * ppd);
             if (y < topLimit || y > H) continue;
             boolean sel = k == selected;
             String sub = String.format(java.util.Locale.US, "%,d m · %.0f km", k.ele, k.km);
