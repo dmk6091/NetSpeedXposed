@@ -31,7 +31,7 @@ final class PlaceInfo {
     /** Worker thread. Never null; fields are empty when nothing is known. */
     static Info lookup(Context c, SharedPreferences sp, double lat, double lon) {
         Info in = new Info();
-        String key = String.format(Locale.US, "v5:%.2f,%.2f", Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0);   // about 1 km cells (it was 5 km, so a village you had passed named the next ones)
+        String key = String.format(Locale.US, "v6:%.2f,%.2f", Math.round(lat * 100) / 100.0, Math.round(lon * 100) / 100.0);   // about 1 km cells (it was 5 km, so a village you had passed named the next ones)
         try {
             String cached = sp.getString("plKey", "");
             if (key.equals(cached) && System.currentTimeMillis() - sp.getLong("plAt", 0) < 5L * 86400_000L) {
@@ -70,9 +70,15 @@ final class PlaceInfo {
             for (String k : new String[]{"suburb", "neighbourhood", "quarter", "village", "hamlet", "town", "city_district", "city"})
                 if (a.has(k)) { name = a.getString(k); break; }
             String city = a.optString("city", a.optString("town", ""));
-            if (!(a.has("suburb") || a.has("neighbourhood") || a.has("quarter") || a.has("village") || a.has("hamlet"))) {
-                String near = nearestPlace(lat, lon);   // no village in the address: use the closest named village or town
-                if (near != null && !near.isEmpty()) name = near;
+            boolean local = a.has("suburb") || a.has("neighbourhood") || a.has("quarter") || a.has("village") || a.has("hamlet");
+            String near = nearestPlace(lat, lon);   // the closest named village, hamlet or town point
+            if (near != null && !near.isEmpty()) {
+                // the address can name a neighbouring village whose boundary you are inside; a village point right next to you wins
+                if (!local || (nearDistKm < 1.5 && !near.equalsIgnoreCase(name))) {
+                    String was = name;
+                    name = near;
+                    why = "name: nearest village " + near + " (" + Math.round(nearDistKm * 1000) + " m)" + (local ? ", address said " + was : "");
+                }
             }
             in.name = name.isEmpty() ? city : name;
             if (!city.isEmpty() && !city.equals(in.name) && in.name.length() > 0) in.name = in.name + ", " + city;
@@ -87,6 +93,7 @@ final class PlaceInfo {
 
     /** Closest named village, hamlet, suburb or town within 4 km (OpenStreetMap), or null. */
     private static volatile boolean nearFailed;
+    private static volatile double nearDistKm = 99;
     /** Why the place card has the name it has (shown small under the card while we are sorting out the village name). */
     static volatile String why = "";
 
@@ -106,6 +113,7 @@ final class PlaceInfo {
                 double d = dx * dx + dy * dy;
                 if (d < bd) { bd = d; best = nm; }
             }
+            nearDistKm = best == null ? 99 : Math.sqrt(bd);
             why = "name: " + (best == null ? "no village within 4 km" : "nearest village " + best + " (" + Math.round(Math.sqrt(bd) * 1000) + " m)");
             return best;
         } catch (Throwable t) { nearFailed = true; why = "name: village lookup failed - " + String.valueOf(t.getMessage()); return null; }
