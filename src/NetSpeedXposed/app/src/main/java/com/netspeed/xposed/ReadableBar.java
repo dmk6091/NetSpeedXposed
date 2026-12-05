@@ -1826,8 +1826,11 @@ final class ReadableBar extends View {
                         }
                         if (!hb.prot.isEmpty() && hb.protKm <= 60)
                             addFrame(fs[10], "\uD83D\uDEE1 " + hb.prot + " ~" + Math.round(hb.protKm) + " km " + hb.protDir, rg == null ? null : "same natural region: " + rg);
-                        if (!hb.fauna.isEmpty())
-                            addFrame(fs[10], "\uD83E\uDD9C Seen near you: " + android.text.TextUtils.join(", ", hb.fauna), rg == null ? null : "natural region species: " + rg);
+                        {   // birds and animals people logged near you: as many names as fit on one line (about 52 characters), most common first
+                            StringBuilder fn = new StringBuilder();
+                            for (String nm : hb.fauna) { if (fn.length() > 0 && fn.length() + 3 + nm.length() > 52) continue; fn.append(fn.length() > 0 ? " \u00b7 " : "").append(nm); }
+                            if (fn.length() > 0) addFrame(fs[10], "\uD83E\uDD9C " + fn, "seen near you" + (rg == null ? "" : " \u00b7 natural region: " + rg));
+                        }
                         if (!hb.names.isEmpty()) {
                             java.util.List<String> pn = hb.top(5);
                             pn.set(0, "\uD83C\uDF3F " + pn.get(0));
