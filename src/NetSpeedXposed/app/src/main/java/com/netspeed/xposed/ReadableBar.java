@@ -1810,8 +1810,8 @@ final class ReadableBar extends View {
                     Habitat.Data hb = Habitat.cur;
                     if (Cfg.b(Cfg.EL_HABITAT, Cfg.D_EL_HABITAT) && hb != null && Dam.km(fla, flo, hb.lat, hb.lon) <= 8) {
                         String rg = hb.region().isEmpty() ? null : hb.region().replaceAll("(?i)\\s+region$", "").toLowerCase(Locale.US);
-                        String cv0 = hb.coverOk ? hb.coverText(1) : "";
-                        String land = cv0.isEmpty() ? "" : cv0.split(" \u00b7 ")[0].replaceAll("\\s*\\d+%?$", "").trim();
+                        String land = "";   // the biggest mapped ground type (not "Open / unmapped")
+                        if (hb.coverOk) { int bi = -1; for (int ci = 0; ci < 6; ci++) if (hb.cover[ci] >= 3 && (bi < 0 || hb.cover[ci] > hb.cover[bi])) bi = ci; if (bi >= 0) land = Habitat.COVER[bi]; }
                         boolean hasLeaf = !Double.isNaN(hb.leafKm) && hb.leafKm <= 15 && !hb.leaf.isEmpty();
                         String[] words = {"natural region: ", "originally: "};
                         if (rg != null) for (String w : words) {   // forest patch first, then the region wording (alternating); region alone when no patch is mapped
