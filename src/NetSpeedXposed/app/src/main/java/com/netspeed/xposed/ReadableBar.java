@@ -2156,14 +2156,14 @@ final class ReadableBar extends View {
             int qc = ping < 60 ? green() : ping < 150 ? yellow() : ping < 400 ? orange() : red();
             its.add(new Item(10, 24).t("PING ", 14, semi, dim).t(String.valueOf(ping), 22, bold, qc).t("ms", 14, semi, dim));
         }
-        if (!Float.isNaN(ghz) && ghz > 0 && Cfg.b(Cfg.SH_GHZ, Cfg.D_SH_GHZ))
+        if (false && !Float.isNaN(ghz) && ghz > 0 && Cfg.b(Cfg.SH_GHZ, Cfg.D_SH_GHZ))
             its.add(new Item(9, 24).t("C ", 14, semi, dim).t(String.format(Locale.US, "%.1f", ghz), 22, bold, teal()).t("GHz", 14, semi, dim));
-        if (ramFree >= 0 && Cfg.b(Cfg.SH_RAM, Cfg.D_SH_RAM)) {
+        if (false && ramFree >= 0 && Cfg.b(Cfg.SH_RAM, Cfg.D_SH_RAM)) {
             double g = ramFree / 1073741824.0;
             boolean low = ramTotal > 0 && ramFree * 10 < ramTotal;
             its.add(new Item(8, 24).t("R ", 14, semi, dim).t(String.format(Locale.US, "%.1f", g), 22, bold, low ? orange() : green()).t("G", 14, semi, dim));
         }
-        if (deep >= 0 && Cfg.b(Cfg.SH_SLEEP, Cfg.D_SH_SLEEP)) its.add(new Item(6, 24).t("S ", 14, semi, dim).t(deep + "%", 22, bold, deep >= 60 ? green() : deep >= 30 ? yellow() : orange()));
+        if (false && deep >= 0 && Cfg.b(Cfg.SH_SLEEP, Cfg.D_SH_SLEEP)) its.add(new Item(6, 24).t("S ", 14, semi, dim).t(deep + "%", 22, bold, deep >= 60 ? green() : deep >= 30 ? yellow() : orange()));
         if (!Float.isNaN(skin) && skin > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN))
             its.add(new Item(5, 24).t("SK ", 14, semi, dim).t(Math.round(skin) + "\u00b0", 22, bold, skin >= 45 ? red() : skin >= 40 ? orange() : skin >= 36 ? yellow() : green()));
         if (dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP))   // always shown (0.0 until you move); ranks above uptime, which steps aside if the row is short
