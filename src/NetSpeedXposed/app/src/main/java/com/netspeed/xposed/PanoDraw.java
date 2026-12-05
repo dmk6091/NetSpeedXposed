@@ -279,7 +279,7 @@ final class PanoDraw {
 
         // peak names
         labels(cv, lt, topLimit, maxLabels);
-        if (tapeY >= 0 && !full) visibilityChip(cv, yh, lt);
+        if (tapeY >= 0 && !full) visibilityChip(cv, tapeY + 14 * s, lt);   // in the sky just above the compass tape, clear of the peak names
 
         // compass tape and hints
         if (tapeY >= 0) {
