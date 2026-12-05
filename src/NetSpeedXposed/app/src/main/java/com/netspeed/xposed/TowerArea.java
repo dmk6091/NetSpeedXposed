@@ -57,6 +57,7 @@ final class TowerArea {
     static void refresh(Context ctx, List<Bands.Sim> sims) {
         load(ctx);
         StringBuilder r = new StringBuilder("TOWERS\n");
+        StringBuilder twr = new StringBuilder();
         java.util.List<double[]> mapServing = new java.util.ArrayList<>();
         java.util.List<String> mapBands = new java.util.ArrayList<>();
         for (Bands.Sim s : sims) {
@@ -141,6 +142,11 @@ final class TowerArea {
             r.append("    direction arrow: ").append(BEARING.get(s.slot) == null ? "none (position is only your area, or the tower is within 60 m)"
                     : BEARING.get(s.slot) + (BEARING_ROUGH.containsKey(s.slot) ? " (rough position: shown faint with ~, after the ping)" : " (exact position: shown after the ping)")).append('\n');
             mapServing.add(new double[]{p[0], p[1], s.slot, near || rough ? 1 : 0});
+            if (!near) {
+                String bd1 = s.band == null ? "" : s.band.split("[+ ,]")[0];
+                if (twr.length() > 0) twr.append(';');
+                twr.append(s.slot).append('#').append(p[0]).append('#').append(p[1]).append('#').append(rough ? "~" : "").append("SIM").append(s.slot).append(bd1.isEmpty() ? "" : " \u00b7 " + bd1);
+            }
             mapBands.add(s.band == null ? "" : s.band);
             String k = String.format(Locale.US, "%.3f,%.3f", p[0], p[1]);
             String n = NAMES.get(k);
@@ -153,6 +159,7 @@ final class TowerArea {
             StringBuilder tn = new StringBuilder();
             for (Bands.Sim s : sims) { String nm = BY_SLOT.get(s.slot); if (nm != null && !nm.isEmpty()) { if (tn.length() > 0) tn.append(';'); tn.append(nm); } }
             android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_tower", tn + "|" + System.currentTimeMillis());
+            android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_twr", twr + "|" + System.currentTimeMillis());
         } catch (Throwable ignored) { }
         TowerMap.build(ctx, mapServing, mapBands);
         try { Neigh.refresh(); } catch (Throwable ignored) { }

@@ -127,6 +127,13 @@ public class PanoWallpaper extends WallpaperService {
                         SkyScene.cardAlpha = 52;
                         try { cards = SkyScene.cardsBitmap(w, hh, p[0], p[1]); } finally { SkyScene.cardAlpha = 125; }
                         cardsAt = System.currentTimeMillis();
+                        try {
+                            PanoDraw.visKm = SkyScene.visibilityKm();
+                            String tv = android.provider.Settings.Global.getString(c.getContentResolver(), "netspeed_twr");
+                            String tr = "";
+                            if (tv != null && tv.contains("|")) { String[] pr = tv.split("\\|"); if (pr.length > 1 && System.currentTimeMillis() - Long.parseLong(pr[1]) < 30 * 60_000L) tr = pr[0]; }
+                            PanoDraw.towerRaw = tr;
+                        } catch (Throwable ignored) { }
                     } catch (Throwable ignored) { }
                     loadingCards = false;
                     if (vis) h.post(this::draw);

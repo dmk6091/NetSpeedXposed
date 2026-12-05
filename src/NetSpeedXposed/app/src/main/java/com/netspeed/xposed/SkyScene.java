@@ -94,6 +94,11 @@ final class SkyScene {
     }
 
     /** Cloud cover 0..1 from the last weather read, 0 when unknown. */
+    /** How far you can see today (km), from the air quality; 0 when unknown. */
+    static float visibilityKm() {
+        try { int aqi = parseWx()[1]; return aqi < 0 ? 0f : Math.max(8f, Math.min(80f, 80f - 0.45f * aqi)); } catch (Throwable t) { return 0f; }
+    }
+
     static float cloudNowFrac() { try { return cloudFrac(parseWx()); } catch (Throwable t) { return 0f; } }
 
     /** Draws and sets the night picture on the lock screen. Returns a short message. */

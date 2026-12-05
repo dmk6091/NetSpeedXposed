@@ -40,6 +40,8 @@ final class PanoDraw {
     private static final double LAT_FALLBACK = 18.65;
 
     final PanoData d;
+    static volatile float visKm = 0f;          // how far you can see today (from the air quality), 0 = unknown
+    static volatile String towerRaw = "";      // SIM towers: slot#lat#lon#label;... shared by the status bar
     float cloud = 0f;                         // 0 clear .. 1 overcast
     PanoData.Pk selected;
     /** Labels drawn in the last frame, for taps: {RectF, PanoData.Pk}. */
@@ -245,6 +247,8 @@ final class PanoDraw {
             p.setShader(null);
         }
 
+        twilight(cv, sun, yh);
+
         // night sky
         hitBody.clear();
         if (dark > 0.02f) nightSky(cv, ms, lat, lst, dark, sun);
@@ -262,6 +266,7 @@ final class PanoDraw {
             cv.drawCircle(px(sun.az, sun.alt), py(sun.alt), (34 + 8 * low) * s, p);
             p.setAlpha(255);
         }
+        clouds(cv, sun, yh, lit);
 
         if (ground3d && d.relShade != null && d.relCol != null) {
             cv.save();
@@ -274,6 +279,7 @@ final class PanoDraw {
 
         // peak names
         labels(cv, lt, topLimit, maxLabels);
+        if (tapeY >= 0 && !full) visibilityChip(cv, yh, lt);
 
         // compass tape and hints
         if (tapeY >= 0) {
@@ -296,6 +302,82 @@ final class PanoDraw {
                 text(cv, hint, W / 2f, yy + 36 * s, 22 * s, false, lt > 0.5f ? Color.WHITE : Color.rgb(190, 198, 225), Paint.Align.CENTER, lt);
             }
         }
+    }
+
+    /** Warm glow on the side of the sky where the Sun rises or sets, and a faint pink band opposite. */
+    private void twilight(Canvas cv, Astro.Pos sun, float yh) {
+        double a = sun.alt;
+        float k = a < -8 ? 0f : a < -1 ? (float) ((a + 8) / 7.0) : (float) Math.max(0, (12 - a) / 13.0);
+        if (k <= 0.01f) return;
+        k *= 1f - 0.55f * cloud;
+        cv.save();
+        cv.clipRect(0, 0, W, yh);
+        float gx = px(sun.az, 0);
+        int warm = lerp(Color.rgb(255, 110, 70), Color.rgb(255, 196, 130), (float) Math.max(0, Math.min(1, a / 10.0)));
+        float r = 24 * ppd;
+        cv.save(); cv.scale(3.2f, 1f, gx, yh);
+        p.setShader(new RadialGradient(gx, yh, r, Color.argb((int) (135 * k), Color.red(warm), Color.green(warm), Color.blue(warm)), Color.argb(0, Color.red(warm), Color.green(warm), Color.blue(warm)), Shader.TileMode.CLAMP));
+        cv.drawCircle(gx, yh, r, p);
+        p.setShader(null); cv.restore();
+        if (a < 4 && a > -7) {   // the pink "belt of Venus" opposite the Sun
+            float ox = px(sun.az + 180, 0), r2 = 9 * ppd, k2 = k * (float) Math.max(0, Math.min(1, (a + 7) / 5.0));
+            cv.save(); cv.scale(4f, 1f, ox, yh);
+            p.setShader(new RadialGradient(ox, yh, r2, Color.argb((int) (70 * k2), 255, 160, 190), Color.argb(0, 255, 160, 190), Shader.TileMode.CLAMP));
+            cv.drawCircle(ox, yh, r2, p);
+            p.setShader(null); cv.restore();
+        }
+        cv.restore();
+    }
+
+    /** Soft clouds placed by the real cloud cover; white by day, orange near a low Sun, dim grey-blue at night. */
+    private void clouds(Canvas cv, Astro.Pos sun, float yh, float lit) {
+        if (cloud < 0.06f) return;
+        int n = 3 + Math.round(cloud * 15);
+        double drift = (msNow / 60000.0) * 0.05;
+        cv.save();
+        cv.clipRect(0, 0, W, yh);
+        for (int i = 0; i < n; i++) {
+            double az = (i * 137.508 + drift) % 360;
+            double alt = 6 + (i * 37) % 41;
+            float size = (0.6f + ((i * 53) % 10) / 10f) * ppd * (5 + 6 * cloud);
+            float x = px(az, alt), y = py(alt);
+            if (x < -size * 2 || x > W + size * 2 || y < -size || y > yh + size) continue;
+            int day = Color.rgb(255, 255, 255), night = Color.rgb(62, 72, 108);
+            int col = lerp(night, day, lit);
+            if (sun.alt < 10 && sun.alt > -8 && Math.abs(wrap(az - sun.az)) < 80) col = lerp(col, Color.rgb(255, 178, 130), (float) Math.max(0, Math.min(1, (10 - sun.alt) / 14.0)) * lit);
+            int a = (int) ((46 + 50 * cloud) * (0.45f + 0.55f * lit));
+            for (int j = 0; j < 5; j++) {
+                float cx = x + (j - 2) * size * 0.5f, cy = y + (((i * 31 + j * 17) % 7) - 3) * size * 0.06f;
+                float rr = size * (0.45f + 0.1f * ((i + j) % 4));
+                cv.save(); cv.scale(1f, 0.42f, cx, cy);
+                p.setShader(new RadialGradient(cx, cy, rr, Color.argb(a, Color.red(col), Color.green(col), Color.blue(col)), Color.argb(0, Color.red(col), Color.green(col), Color.blue(col)), Shader.TileMode.CLAMP));
+                cv.drawCircle(cx, cy, rr, p);
+                p.setShader(null); cv.restore();
+            }
+        }
+        cv.restore();
+    }
+
+    /** One line: how far you can see today, and which named peaks in view are beyond that. */
+    private void visibilityChip(Canvas cv, float yh, float lt) {
+        float vis = visKm;
+        if (vis <= 0) return;
+        StringBuilder far = new StringBuilder();
+        int cnt = 0;
+        for (PanoData.Pk k : d.peaks) {
+            if (k.km > vis * 1.15 && Math.abs(wrap(k.az - heading)) < 34 && cnt < 2) { if (cnt > 0) far.append(", "); far.append(k.name); cnt++; }
+        }
+        String t = "Visibility today ~" + Math.round(vis) + " km" + (cnt > 0 ? " \u00b7 " + far + " faint" : "");
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); p.setTextSize(24 * s);
+        while (t.length() > 12 && p.measureText(t) > W - 120 * s) t = t.substring(0, t.length() - 2) + "\u2026";
+        float w = p.measureText(t) + 40 * s;
+        RectF r = new RectF(W / 2f - w / 2f, yh - 66 * s, W / 2f + w / 2f, yh - 14 * s);
+        p.setColor(Color.argb(lt > 0.5f ? 130 : 160, 8, 14, 30)); cv.drawRoundRect(r, 26 * s, 26 * s, p);
+        text(cv, t, W / 2f, yh - 33 * s, 24 * s, true, Color.rgb(232, 238, 250), Paint.Align.CENTER, 0);
+    }
+
+    private static String kmTxt(double km, double az) {
+        return String.format(java.util.Locale.US, km < 10 ? "%.1f km \u00b7 %s" : "%.0f km \u00b7 %s", km, PanoSky.dir(az));
     }
 
     private static int grayOf(int c0) {
@@ -620,6 +702,7 @@ final class PanoDraw {
                 float g = pass == 0 ? 3f * s : 0f;
                 p.setColor(pass == 0 ? Color.argb(190, 4, 8, 18) : col);
                 if (kind == 's') { Path tri = new Path(); tri.moveTo(x, y + g); tri.lineTo(x - 12 * s - g, y - 24 * s - g); tri.lineTo(x + 12 * s + g, y - 24 * s - g); tri.close(); cv.drawPath(tri, p); }
+                else if (kind == 'T') { Path tri = new Path(); tri.moveTo(x, y - 32 * s - g); tri.lineTo(x - 10 * s - g, y + g); tri.lineTo(x + 10 * s + g, y + g); tri.close(); cv.drawPath(tri, p); if (pass == 1) cv.drawCircle(x, y - 34 * s, 5 * s, p); }
                 else if (kind == 'w' || kind == 'l' || kind == 'r' || kind == 'f') cv.drawOval(new RectF(x - 16 * s - g, y - 14 * s - g, x + 16 * s + g, y + g), p);
                 else if (kind == 'd') cv.drawRect(x - 9 * s - g, y - 9 * s - g, x + 9 * s + g, y + 9 * s + g, p);
                 else cv.drawCircle(x, y - 8 * s, 8 * s + g, p);
@@ -643,8 +726,22 @@ final class PanoDraw {
         }
         all.sort((a, b) -> Double.compare((Double) a[2], (Double) b[2]));
         List<Object[]> vis = new ArrayList<>();                  // {name, az, km, kind, x, y}
-        for (int cap = 1; cap <= 2 && vis.size() < 4; cap++) for (Object[] o : all) {   // first one of each kind (wetland, river, dam, town ...), then a second
-            if (vis.size() >= 4) break;
+        try {   // the SIM towers you are on, at their true place
+            double clT = Math.cos(Math.toRadians(latNow));
+            for (String e : towerRaw.split(";")) {
+                String[] f = e.split("#");
+                if (f.length < 4 || vis.size() >= 2) continue;
+                double tdy = (Double.parseDouble(f[1]) - latNow) * 111.2, tdx = (Double.parseDouble(f[2]) - lonNow) * 111.2 * clT, tkm = Math.hypot(tdx, tdy);
+                if (tkm < 0.05 || tkm > 30) continue;
+                double taz = Math.toDegrees(Math.atan2(tdx, tdy)); if (taz < 0) taz += 360;
+                float[] q = gpAz(taz, tkm);
+                if (q[2] < -1 || q[0] < 60 * s || q[0] > W - 60 * s) continue;
+                vis.add(new Object[]{f[3], taz, tkm, 'T', q[0], Math.min(q[1], H * 0.80f)});
+            }
+        } catch (Throwable ignored) { }
+        final int lim = vis.isEmpty() ? 4 : 3 + vis.size();
+        for (int cap = 1; cap <= 2 && vis.size() < lim; cap++) for (Object[] o : all) {   // first one of each kind (wetland, river, dam, town ...), then a second
+            if (vis.size() >= lim) break;
             boolean have = false;
             for (Object[] v2 : vis) if (v2[0].equals(o[0])) have = true;
             if (have) continue;
@@ -675,7 +772,7 @@ final class PanoDraw {
             nms[i] = nm;
             float w1 = p.measureText(nm);
             p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); p.setTextSize(18 * s);
-            w1 = Math.max(w1, p.measureText(String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1]))));
+            w1 = Math.max(w1, p.measureText(kmTxt((Double) o[2], (Double) o[1])));
             cws[i] = Math.min(cap, w1 + 24 * s);
             tot += cws[i];
         }
@@ -683,7 +780,7 @@ final class PanoDraw {
         for (int i = 0; i < n; i++) {
             Object[] o = vis.get(i);
             char kind = (Character) o[3];
-            int col = kind == 'd' ? Color.rgb(120, 170, 255) : kind == 'w' ? Color.rgb(120, 220, 140) : kind == 'l' ? Color.rgb(110, 220, 235)
+            int col = kind == 'T' ? Color.rgb(255, 214, 120) : kind == 'd' ? Color.rgb(120, 170, 255) : kind == 'w' ? Color.rgb(120, 220, 140) : kind == 'l' ? Color.rgb(110, 220, 235)
                     : kind == 'r' ? Color.rgb(90, 160, 255) : kind == 'f' ? Color.rgb(170, 235, 255) : kind == 's' ? Color.rgb(255, 170, 90) : Color.rgb(255, 214, 150);
             float x = (Float) o[4], y = (Float) o[5];
             float cw = cws[i], lx = cx + cw / 2;
@@ -695,7 +792,7 @@ final class PanoDraw {
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f * s); p.setColor(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col))); cv.drawRoundRect(r, 18 * s, 18 * s, p);
             p.setStyle(Paint.Style.FILL);
             text(cv, nms[i], lx, ly + 27 * s, 24 * s, true, Color.WHITE, Paint.Align.CENTER, 0);
-            text(cv, String.format(java.util.Locale.US, "%.0f km · %s", (Double) o[2], PanoSky.dir((Double) o[1])), lx, ly + 51 * s, 18 * s, false, Color.rgb(215, 224, 245), Paint.Align.CENTER, 0);
+            text(cv, kmTxt((Double) o[2], (Double) o[1]), lx, ly + 51 * s, 18 * s, false, Color.rgb(215, 224, 245), Paint.Align.CENTER, 0);
         }
     }
 
@@ -980,6 +1077,7 @@ final class PanoDraw {
             if (y < topLimit - 50 * s || y > H) continue;
             boolean sel = k == selected;
             String sub = String.format(java.util.Locale.US, k.behind ? "%,d m · %.0f km · behind a ridge" : "%,d m · %.0f km", k.ele, k.km);
+            if (!k.behind && visKm > 0 && k.km > visKm * 1.15) sub += " · faint";
             tp.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); tp.setTextSize(25 * s);
             float w1 = tp.measureText(k.name);
             tp.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); tp.setTextSize(19 * s);
