@@ -27,6 +27,9 @@ final class Habitat {
         String eco = "", biome = "", leaf = "";
         double leafKm = Double.NaN;
         String leafDir = "";
+        String prot = "", protDir = "";                 // nearest protected area (OSM), and the birds / animals people logged within 10 km
+        double protKm = Double.NaN;
+        List<String> fauna = new ArrayList<>();
         List<String> names = new ArrayList<>(), sci = new ArrayList<>();
         List<Integer> counts = new ArrayList<>();
         int species;
@@ -97,6 +100,10 @@ final class Habitat {
             r.eco = o.optString("eco"); r.biome = o.optString("biome"); r.leaf = o.optString("leaf");
             r.leafKm = o.optDouble("leafKm", Double.NaN); r.leafDir = o.optString("leafDir");
             r.species = o.optInt("species");
+            if (o.optInt("v") < 2) return null;     // an older cache without birds / animals / protected area: look up again
+            r.prot = o.optString("prot"); r.protDir = o.optString("protDir"); r.protKm = o.optDouble("protKm", Double.NaN);
+            org.json.JSONArray fa = o.optJSONArray("fauna");
+            if (fa != null) for (int i = 0; i < fa.length(); i++) r.fauna.add(fa.getString(i));
             org.json.JSONArray a = o.optJSONArray("plants");
             if (a != null) for (int i = 0; i < a.length(); i++) {
                 org.json.JSONArray p = a.getJSONArray(i);
@@ -148,13 +155,16 @@ final class Habitat {
             for (int[] k : rank) { if (d.names.size() >= 10) break; d.names.add(nm.get(k[2])[0]); d.sci.add(nm.get(k[2])[1]); d.counts.add(k[1]); }
         } catch (Throwable ignored) { }
         try { cover(d); } catch (Throwable ignored) { }
+        try { fauna(d); } catch (Throwable ignored) { }
         if (d.any()) {
             cur = d;
             try { save(c, d); } catch (Throwable ignored) { }
             // the forest-patch tag lookup (Overpass) can take minutes: it fills in later and is saved again
             final Context ac = c;
             Thread t = new Thread(() -> {
-                try { leaf(d); if (!d.leaf.isEmpty()) save(ac, d); } catch (Throwable ignored) { }
+                try { leaf(d); } catch (Throwable ignored) { }
+                try { protectedArea(d); } catch (Throwable ignored) { }
+                try { save(ac, d); } catch (Throwable ignored) { }
             }, "nsx-leaf");
             t.setDaemon(true);
             t.start();
@@ -172,7 +182,8 @@ final class Habitat {
     private static void save(Context c, Data d) throws Exception {
         org.json.JSONObject o = new org.json.JSONObject();
         o.put("key", key(d.lat, d.lon)).put("lat", d.lat).put("lon", d.lon).put("at", d.at).put("eco", d.eco).put("biome", d.biome)
-                .put("leaf", d.leaf).put("leafKm", Double.isNaN(d.leafKm) ? JSONObjectNull() : d.leafKm).put("leafDir", d.leafDir).put("species", d.species);
+                .put("leaf", d.leaf).put("leafKm", Double.isNaN(d.leafKm) ? JSONObjectNull() : d.leafKm).put("leafDir", d.leafDir).put("species", d.species)
+                .put("v", 2).put("prot", d.prot).put("protDir", d.protDir).put("protKm", Double.isNaN(d.protKm) ? JSONObjectNull() : d.protKm).put("fauna", new org.json.JSONArray(d.fauna));
         org.json.JSONArray a = new org.json.JSONArray();
         for (int i = 0; i < d.names.size(); i++) a.put(new org.json.JSONArray().put(d.names.get(i)).put(d.sci.get(i)).put(d.counts.get(i)));
         o.put("plants", a);
@@ -250,6 +261,49 @@ final class Habitat {
                 if (lc.equals("deciduous") && !d.leaf.contains("deciduous")) d.leaf += ", deciduous";
                 d.leafKm = km;
                 d.leafDir = DamReg.dir(d.lat, d.lon, c.getDouble("lat"), c.getDouble("lon"));
+            }
+        }
+    }
+
+    /** The two commonest birds and the commonest mammal that people logged within 10 km (iNaturalist research-grade). */
+    private static void fauna(Data d) throws Exception {
+        String[] grp = {"Aves", "Mammalia"};
+        int[] take = {2, 1};
+        for (int g = 0; g < 2; g++) {
+            org.json.JSONObject j = new org.json.JSONObject(Dam.http(String.format(Locale.US,
+                    "https://api.inaturalist.org/v1/observations/species_counts?lat=%.4f&lng=%.4f&radius=10&iconic_taxa=%s&quality_grade=research&per_page=12&locale=en",
+                    d.lat, d.lon, grp[g]), null));
+            org.json.JSONArray r = j.optJSONArray("results");
+            if (r == null) continue;
+            int got = 0;
+            for (int i = 0; i < r.length() && got < take[g]; i++) {
+                org.json.JSONObject t = r.getJSONObject(i).optJSONObject("taxon");
+                if (t == null || t.optString("name", "").indexOf(' ') < 0) continue;
+                String cn = t.optString("preferred_common_name", "");
+                if (cn.isEmpty()) continue;
+                String nm = title(cn);
+                if (!d.fauna.contains(nm)) { d.fauna.add(nm); got++; }
+            }
+        }
+    }
+
+    /** The nearest named protected area / nature reserve within 60 km (distance to its middle, so about). */
+    private static void protectedArea(Data d) throws Exception {
+        String q = String.format(Locale.US, "[out:json][timeout:25];(nwr[boundary=protected_area][name](around:60000,%.5f,%.5f);nwr[leisure=nature_reserve][name](around:60000,%.5f,%.5f););out tags center;",
+                d.lat, d.lon, d.lat, d.lon);
+        String js = TerrainMaker.overpass(q);
+        if (js == null) return;
+        org.json.JSONArray els = new org.json.JSONObject(js).getJSONArray("elements");
+        double best = 1e9;
+        for (int i = 0; i < els.length(); i++) {
+            org.json.JSONObject e = els.getJSONObject(i), c = e.optJSONObject("center"), t = e.optJSONObject("tags");
+            if (c == null || t == null) continue;
+            double km = Dam.km(d.lat, d.lon, c.getDouble("lat"), c.getDouble("lon"));
+            if (km < best) {
+                best = km;
+                d.prot = t.optString("name", "");
+                d.protKm = km;
+                d.protDir = DamReg.dir(d.lat, d.lon, c.getDouble("lat"), c.getDouble("lon"));
             }
         }
     }

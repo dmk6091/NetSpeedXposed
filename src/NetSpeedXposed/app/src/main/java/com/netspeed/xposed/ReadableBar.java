@@ -1809,13 +1809,25 @@ final class ReadableBar extends View {
                 try {   // forest region, what the map shows around you, and the plants people have logged here
                     Habitat.Data hb = Habitat.cur;
                     if (Cfg.b(Cfg.EL_HABITAT, Cfg.D_EL_HABITAT) && hb != null && Dam.km(fla, flo, hb.lat, hb.lon) <= 8) {
-                        if (!hb.region().isEmpty()) addFrame(fs[10], "\uD83C\uDF33 " + hb.region());
+                        String rg = hb.region().isEmpty() ? null : hb.region().replaceAll("(?i)\\s+region$", "").toLowerCase(Locale.US);
+                        String cv0 = hb.coverOk ? hb.coverText(1) : "";
+                        String land = cv0.isEmpty() ? "" : cv0.split(" \u00b7 ")[0].replaceAll("\\s*\\d+%?$", "").trim();
+                        boolean hasLeaf = !Double.isNaN(hb.leafKm) && hb.leafKm <= 15 && !hb.leaf.isEmpty();
+                        String[] words = {"natural region: ", "originally: "};
+                        if (rg != null) for (String w : words) {   // forest patch first, then the region wording (alternating); region alone when no patch is mapped
+                            String reg = (land.isEmpty() ? "" : land + " \u00b7 ") + w + rg;
+                            if (hasLeaf) addFrame(fs[10], "\uD83C\uDF33 Forest " + Math.round(hb.leafKm) + " km " + hb.leafDir, hb.leaf, reg);
+                            else addFrame(fs[10], "\uD83C\uDF33 " + reg);
+                        }
+                        else if (hasLeaf) addFrame(fs[10], "\uD83C\uDF33 Forest " + Math.round(hb.leafKm) + " km " + hb.leafDir, hb.leaf);
                         if (hb.coverOk) {
                             String ct = hb.coverText(4);
                             if (!ct.isEmpty()) addFrame(fs[10], ("\uD83C\uDF33 " + ct.replace(" \u00b7 ", "\u0001")).split("\u0001"));
                         }
-                        if (!Double.isNaN(hb.leafKm) && hb.leafKm <= 15 && !hb.leaf.isEmpty())
-                            addFrame(fs[10], "\uD83C\uDF33 Forest " + Math.round(hb.leafKm) + " km " + hb.leafDir, hb.leaf);
+                        if (!hb.prot.isEmpty() && hb.protKm <= 60)
+                            addFrame(fs[10], "\uD83D\uDEE1 " + hb.prot + " ~" + Math.round(hb.protKm) + " km " + hb.protDir, rg == null ? null : "same natural region: " + rg);
+                        if (!hb.fauna.isEmpty())
+                            addFrame(fs[10], "\uD83E\uDD9C Seen near you: " + android.text.TextUtils.join(", ", hb.fauna), rg == null ? null : "natural region species: " + rg);
                         if (!hb.names.isEmpty()) {
                             java.util.List<String> pn = hb.top(5);
                             pn.set(0, "\uD83C\uDF3F " + pn.get(0));
