@@ -29,6 +29,7 @@ final class Habitat {
         String leafDir = "";
         String prot = "", protDir = "";                 // nearest protected area (OSM), and the birds / animals people logged within 10 km
         double protKm = Double.NaN;
+        boolean protOk;                                 // the protected-area lookup got an answer (not a busy server)
         List<String> fauna = new ArrayList<>();
         List<String> names = new ArrayList<>(), sci = new ArrayList<>();
         List<Integer> counts = new ArrayList<>();
@@ -102,6 +103,8 @@ final class Habitat {
             r.species = o.optInt("species");
             if (o.optInt("v") < 2) return null;     // an older cache without birds / animals / protected area: look up again
             r.prot = o.optString("prot"); r.protDir = o.optString("protDir"); r.protKm = o.optDouble("protKm", Double.NaN);
+            r.protOk = o.optBoolean("pok");
+            if (!r.protOk && System.currentTimeMillis() - r.at > 15 * 60_000L) return null;   // the map server was busy: ask again after 15 min
             org.json.JSONArray fa = o.optJSONArray("fauna");
             if (fa != null) for (int i = 0; i < fa.length(); i++) r.fauna.add(fa.getString(i));
             org.json.JSONArray a = o.optJSONArray("plants");
@@ -183,7 +186,7 @@ final class Habitat {
         org.json.JSONObject o = new org.json.JSONObject();
         o.put("key", key(d.lat, d.lon)).put("lat", d.lat).put("lon", d.lon).put("at", d.at).put("eco", d.eco).put("biome", d.biome)
                 .put("leaf", d.leaf).put("leafKm", Double.isNaN(d.leafKm) ? JSONObjectNull() : d.leafKm).put("leafDir", d.leafDir).put("species", d.species)
-                .put("v", 2).put("prot", d.prot).put("protDir", d.protDir).put("protKm", Double.isNaN(d.protKm) ? JSONObjectNull() : d.protKm).put("fauna", new org.json.JSONArray(d.fauna));
+                .put("v", 2).put("pok", d.protOk).put("prot", d.prot).put("protDir", d.protDir).put("protKm", Double.isNaN(d.protKm) ? JSONObjectNull() : d.protKm).put("fauna", new org.json.JSONArray(d.fauna));
         org.json.JSONArray a = new org.json.JSONArray();
         for (int i = 0; i < d.names.size(); i++) a.put(new org.json.JSONArray().put(d.names.get(i)).put(d.sci.get(i)).put(d.counts.get(i)));
         o.put("plants", a);
@@ -294,6 +297,7 @@ final class Habitat {
         String js = TerrainMaker.overpass(q);
         if (js == null) return;
         org.json.JSONArray els = new org.json.JSONObject(js).getJSONArray("elements");
+        d.protOk = true;
         double best = 1e9;
         for (int i = 0; i < els.length(); i++) {
             org.json.JSONObject e = els.getJSONObject(i), c = e.optJSONObject("center"), t = e.optJSONObject("tags");
