@@ -597,8 +597,12 @@ public class SettingsActivity extends Activity {
                 Cfg.EL_SOIL, Cfg.D_EL_SOIL);
         toggle(c, "Rock frame", "Place line frame: the kind of bedrock under you (basalt, granite, sandstone...) with its age, from Macrostrat's world geology map. Coarse: a regional rock type, not a local survey",
                 Cfg.EL_ROCK, Cfg.D_EL_ROCK);
-        toggle(c, "Habitat and plants frames", "Place line frames: the forest region you are in, what the map shows within 5 km (built-up, farmland, forest, grassland...) and the plants people have logged within 10 km (iNaturalist). Records are what was logged, not a full survey",
+        toggle(c, "Habitat and plants frames", "Place line frames: the nearest forest patch, then the natural region (the vegetation the area would have with no settlement, not what stands there today, shown as \"natural region\" and \"originally\"), what the map shows within 5 km (built-up, farmland, forest, grassland...) and the plants people have logged within 10 km (iNaturalist). Records are what was logged, not a full survey",
                 Cfg.EL_HABITAT, Cfg.D_EL_HABITAT);
+        toggle(c, "Protected area frame", "Place line frame: the nearest named sanctuary, national park or reserve within 60 km, with distance and direction to its middle (OpenStreetMap, so only what mappers have drawn)",
+                Cfg.EL_PROT, Cfg.D_EL_PROT);
+        toggle(c, "Birds and animals frame", "Place line frame: the commonest birds and mammal that people logged within 10 km (iNaturalist research-grade records). What was logged, not a full survey",
+                Cfg.EL_FAUNA, Cfg.D_EL_FAUNA);
         toggle(c, "Wetland frame", "Place line frames: the nearest wetland or lake within 25 km, and the nearest Ramsar site within 200 km. From OpenStreetMap, so only what mappers have drawn; a Ramsar site shows only if OpenStreetMap has it under its official name",
                 Cfg.EL_WETLAND, Cfg.D_EL_WETLAND);
         toggle(c, "Power frame", "Place line frame: nearest power line (voltage, operator if mapped) and substation within 5 km, from OpenStreetMap. Only what mappers have drawn",
@@ -2787,7 +2791,7 @@ public class SettingsActivity extends Activity {
 
     private static final String[][] CALM_GROUPS = {
         {"Climate rows (ENSO, IOD, MJO, monsoon and the others)", Cfg.CL_ENSO, Cfg.CL_IOD, Cfg.CL_MJO, Cfg.CL_MON, Cfg.CL_TREND, Cfg.CL_SST, Cfg.CL_NAO, Cfg.CL_AO, Cfg.CL_ATL, Cfg.CL_QBO, Cfg.CL_PDO},
-        {"Earth line (rain, land, quake, rock, soil, habitat, wetland, power)", Cfg.EL_RAIN, Cfg.EL_LAND, Cfg.EL_QUAKE, Cfg.EL_EARTH, Cfg.EL_ROCK, Cfg.EL_SOIL, Cfg.EL_HABITAT, Cfg.EL_WETLAND, Cfg.EL_POWER},
+        {"Earth line (rain, land, quake, rock, soil, habitat, wetland, power)", Cfg.EL_RAIN, Cfg.EL_LAND, Cfg.EL_QUAKE, Cfg.EL_EARTH, Cfg.EL_ROCK, Cfg.EL_SOIL, Cfg.EL_HABITAT, Cfg.EL_PROT, Cfg.EL_FAUNA, Cfg.EL_WETLAND, Cfg.EL_POWER},
         {"Radio frames in the SIM boxes (TX, FRES, RAIN, k ...)", Cfg.SH_RADIO, Cfg.WX_SKY},
         {"Device extras (RAM, health, skin temp, uptime, GHz, Bluetooth battery, sleep)", Cfg.SH_RAM, Cfg.SH_HEALTH, Cfg.SH_SKIN, Cfg.SH_UPTIME, Cfg.SH_GHZ, Cfg.SH_BTBAT, Cfg.SH_SLEEP},
         {"Hazard alerts", Cfg.HAZARDS},

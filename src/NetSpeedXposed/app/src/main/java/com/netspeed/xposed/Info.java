@@ -153,6 +153,20 @@ final class Info {
         } catch (Throwable ignored) { }
         try { strip(b, "Rain", Cfg.b(Cfg.EL_RAIN, Cfg.D_EL_RAIN), EarthLine.rain, EarthLine.why); } catch (Throwable ignored) { }
         try { strip(b, "Cloud and wind", Cfg.b(Cfg.WX_SKY, Cfg.D_WX_SKY), WxSky.kindLine + " \u00b7 " + WxSky.dirLine + " \u00b7 " + WxSky.windLine, WxSky.why); } catch (Throwable ignored) { }
+        try {
+            Habitat.Data hb = Habitat.cur;
+            String rg = hb == null || hb.region().isEmpty() ? "" : hb.region().replaceAll("(?i)\\s+region$", "").toLowerCase(Locale.US);
+            boolean hOn = Cfg.b(Cfg.EL_HABITAT, Cfg.D_EL_HABITAT);
+            String forest = hb == null ? "" : (!rg.isEmpty() ? "natural region: " + rg : "") + (!Double.isNaN(hb.leafKm) && hb.leafKm <= 15 && !hb.leaf.isEmpty() ? " \u00b7 forest " + Math.round(hb.leafKm) + " km " + hb.leafDir + " (" + hb.leaf + ")" : " \u00b7 no mapped forest patch within 15 km");
+            strip(b, "Forest and region", hOn, forest, "not looked up yet for this spot");
+            String cv = "";
+            if (hb != null && hb.coverOk) { int bi = -1; for (int ci = 0; ci < 6; ci++) if (hb.cover[ci] >= 3 && (bi < 0 || hb.cover[ci] > hb.cover[bi])) bi = ci; if (bi >= 0) cv = Habitat.COVER[bi] + " " + Math.round(hb.cover[bi]) + "% within 5 km (the region above is the natural vegetation, not what is here now)"; }
+            strip(b, "Ground type", hOn, cv, "map tiles not read yet");
+            strip(b, "Protected area", hOn && Cfg.b(Cfg.EL_PROT, Cfg.D_EL_PROT), hb != null && !hb.prot.isEmpty() && hb.protKm <= 60 ? hb.prot + " ~" + Math.round(hb.protKm) + " km " + hb.protDir + " (to its middle)" : "",
+                    hb != null && hb.protOk ? "none within 60 km in OpenStreetMap" : "map server was busy or slow, asks again after 15 min");
+            strip(b, "Birds and animals", hOn && Cfg.b(Cfg.EL_FAUNA, Cfg.D_EL_FAUNA), hb == null || hb.fauna.isEmpty() ? "" : android.text.TextUtils.join(" \u00b7 ", hb.fauna) + " (iNaturalist, within 10 km)", "nobody has logged any near here, or not looked up yet");
+            strip(b, "Plants", hOn, hb == null || hb.names.isEmpty() ? "" : android.text.TextUtils.join(" \u00b7 ", hb.top(5)) + " (" + hb.species + " species logged within 10 km)", "no plant records near here");
+        } catch (Throwable ignored) { }
         try { strip(b, "Soil", Cfg.b(Cfg.EL_SOIL, Cfg.D_EL_SOIL), EarthLine.soilType, "SoilGrids has no data here or was slow"); } catch (Throwable ignored) { }
         try { strip(b, "Rock", Cfg.b(Cfg.EL_ROCK, Cfg.D_EL_ROCK), EarthLine.rockType, "Macrostrat has no unit here or was slow"); } catch (Throwable ignored) { }
         try { strip(b, "Power line / substation", Cfg.b(Cfg.EL_POWER, Cfg.D_EL_POWER), EarthLine.powerLine, "none mapped within the radius, or lookup failed"); } catch (Throwable ignored) { }
