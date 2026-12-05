@@ -1809,27 +1809,19 @@ final class ReadableBar extends View {
                 try {   // forest region, what the map shows around you, and the plants people have logged here
                     Habitat.Data hb = Habitat.cur;
                     if (Cfg.b(Cfg.EL_HABITAT, Cfg.D_EL_HABITAT) && hb != null && Dam.km(fla, flo, hb.lat, hb.lon) <= 8) {
-                        String rg = hb.region().isEmpty() ? null : hb.region().replaceAll("(?i)\\s+region$", "").toLowerCase(Locale.US);
-                        String land = "";   // the biggest mapped ground type (not "Open / unmapped")
-                        if (hb.coverOk) { int bi = -1; for (int ci = 0; ci < 6; ci++) if (hb.cover[ci] >= 3 && (bi < 0 || hb.cover[ci] > hb.cover[bi])) bi = ci; if (bi >= 0) land = Habitat.COVER[bi]; }
-                        boolean hasLeaf = !Double.isNaN(hb.leafKm) && hb.leafKm <= 15 && !hb.leaf.isEmpty();
-                        String[] words = {"natural region: ", "originally: "};
-                        if (rg != null) for (String w : words) {   // forest patch first, then the region wording (alternating); region alone when no patch is mapped
-                            String reg = (land.isEmpty() ? "" : land + " \u00b7 ") + w + rg;
-                            if (hasLeaf) addFrame(fs[10], "\uD83C\uDF33 Forest " + Math.round(hb.leafKm) + " km " + hb.leafDir, hb.leaf, reg);
-                            else addFrame(fs[10], "\uD83C\uDF33 " + reg);
-                        }
-                        else if (hasLeaf) addFrame(fs[10], "\uD83C\uDF33 Forest " + Math.round(hb.leafKm) + " km " + hb.leafDir, hb.leaf);
+                        if (!hb.region().isEmpty()) addFrame(fs[10], "\uD83C\uDF33 " + hb.region());
                         if (hb.coverOk) {
                             String ct = hb.coverText(4);
                             if (!ct.isEmpty()) addFrame(fs[10], ("\uD83C\uDF33 " + ct.replace(" \u00b7 ", "\u0001")).split("\u0001"));
                         }
+                        if (!Double.isNaN(hb.leafKm) && hb.leafKm <= 15 && !hb.leaf.isEmpty())
+                            addFrame(fs[10], "\uD83C\uDF33 Forest " + Math.round(hb.leafKm) + " km " + hb.leafDir, hb.leaf);
                         if (Cfg.b(Cfg.EL_PROT, Cfg.D_EL_PROT) && !hb.prot.isEmpty() && hb.protKm <= 60)
-                            addFrame(fs[10], "\uD83D\uDEE1 " + hb.prot + " ~" + Math.round(hb.protKm) + " km " + hb.protDir, rg == null ? null : "same natural region: " + rg);
+                            addFrame(fs[10], "\uD83D\uDEE1 " + hb.prot + " ~" + Math.round(hb.protKm) + " km " + hb.protDir);
                         if (Cfg.b(Cfg.EL_FAUNA, Cfg.D_EL_FAUNA)) {   // birds and animals people logged near you: as many names as fit on one line (about 52 characters), most common first
                             StringBuilder fn = new StringBuilder();
                             for (String nm : hb.fauna) { if (fn.length() > 0 && fn.length() + 3 + nm.length() > 52) continue; fn.append(fn.length() > 0 ? " \u00b7 " : "").append(nm); }
-                            if (fn.length() > 0) addFrame(fs[10], "\uD83E\uDD9C " + fn, "seen near you" + (rg == null ? "" : " \u00b7 natural region: " + rg));
+                            if (fn.length() > 0) addFrame(fs[10], "\uD83E\uDD9C " + fn, "seen near you");
                         }
                         if (!hb.names.isEmpty()) {
                             java.util.List<String> pn = hb.top(5);
