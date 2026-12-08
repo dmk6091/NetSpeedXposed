@@ -108,6 +108,7 @@ jobs:
           cp NetSpeedXposed/screenres/build/outputs/apk/release/*.apk ScreenRes.apk
           cp NetSpeedXposed/btbatfix/build/outputs/apk/release/*.apk BtBatteryFix.apk
           cp NetSpeedXposed/ostweaks/build/outputs/apk/release/*.apk OxygenOSTweaks.apk
+          cp NetSpeedXposed/ostweaks/build/ost_version.txt OxygenOSTweaks.txt
           printf 'build=%s\n%s\n' "$((GITHUB_RUN_NUMBER + 1000))" "$MSG" > notes.txt
           # the changes of the builds just before this one too, so skipping an update doesn't lose its notes
           { echo; echo "Earlier builds:"; git log -n 12 --skip=1 --pretty='- %s'; } >> notes.txt || true
@@ -164,4 +165,4 @@ jobs:
             fi
           }
           rel modules-aosp "Modules for AOSP ROMs" notes_aosp.md NetBoost.zip VolumeSteps.zip NfcOff.zip Touch240.zip RideCool.zip CleanBoot.zip WiFiActivity.apk
-          rel modules-other "Modules for HyperOS / OxygenOS" notes_other.md ImmersiveNav.zip ImmersiveNavX.apk AutoDataSwitch.apk ScreenRes.apk SliderPercent.apk OxygenOSTweaks.apk BtBatteryFix.apk
+          rel modules-other "Modules for HyperOS / OxygenOS" notes_other.md ImmersiveNav.zip ImmersiveNavX.apk AutoDataSwitch.apk ScreenRes.apk SliderPercent.apk OxygenOSTweaks.apk OxygenOSTweaks.txt BtBatteryFix.apk
