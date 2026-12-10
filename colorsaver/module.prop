@@ -1,0 +1,6 @@
+id=colorsaver
+name=ColorOS Battery Saver
+version=v1.0
+versionCode=1
+author=dmk
+description=Safe battery savings for ColorOS 17: deeper sleep sooner after screen off, less background logging, no Wi-Fi/Bluetooth scanning while they are off, and background apps kept on the small CPU cores. Calls, SMS, alarms and push notifications keep working. Removing the module puts everything back.

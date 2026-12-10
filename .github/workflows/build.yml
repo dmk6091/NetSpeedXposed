@@ -65,6 +65,11 @@ jobs:
           cd ridecool
           zip -qr ../RideCool.zip .
           unzip -l ../RideCool.zip
+      - name: Build the ColorOS Battery Saver Magisk module
+        run: |
+          cd colorsaver
+          zip -qr ../ColorSaver.zip .
+          unzip -l ../ColorSaver.zip
       - name: Build the Clean Boot Magisk module
         run: |
           cd cleanboot
@@ -128,7 +133,7 @@ jobs:
           else
             gh release create latest FieldAtlas.apk NetSpeedXposed.apk NetSwitch.zip update.json changelog.md --title "Field Atlas (latest build)" --notes-file notes.txt -R "$R"
           fi
-          for a in WiFiActivity.apk SliderPercent.apk ImmersiveNavX.apk AutoDataSwitch.apk ScreenRes.apk BtBatteryFix.apk OxygenOSTweaks.apk ImmersiveNav.zip VolumeSteps.zip NfcOff.zip RideCool.zip CleanBoot.zip NetBoost.zip Touch240.zip; do
+          for a in WiFiActivity.apk SliderPercent.apk ImmersiveNavX.apk AutoDataSwitch.apk ScreenRes.apk BtBatteryFix.apk OxygenOSTweaks.apk ImmersiveNav.zip ColorSaver.zip VolumeSteps.zip NfcOff.zip RideCool.zip CleanBoot.zip NetBoost.zip Touch240.zip; do
             gh release delete-asset latest "$a" -y -R "$R" >/dev/null 2>&1 || true
           done
           cat > notes_aosp.md <<'EON'
@@ -152,6 +157,7 @@ jobs:
           - ScreenRes.apk (HyperOS): screen resolution, DC dimming, glove mode
           - SliderPercent.apk (OxygenOS / ColorOS): percent on brightness and volume sliders
           - OxygenOSTweaks.apk (OxygenOS / ColorOS): VoNR / VoLTE icons, Eye Care, IMS status
+          - ColorSaver.zip (ColorOS 17): safe battery savings - deeper sleep, less logging, no scans while off, background apps on small cores
           - BtBatteryFix.apk: Bluetooth headset battery after reboot (for StatusbarTemp)
           - ImmersiveNav.zip, ImmersiveNavX.apk: gesture navigation edge-to-edge (Field Atlas already does this)
           EON
@@ -165,4 +171,4 @@ jobs:
             fi
           }
           rel modules-aosp "Modules for AOSP ROMs" notes_aosp.md NetBoost.zip VolumeSteps.zip NfcOff.zip Touch240.zip RideCool.zip CleanBoot.zip WiFiActivity.apk
-          rel modules-other "Modules for HyperOS / OxygenOS" notes_other.md ImmersiveNav.zip ImmersiveNavX.apk AutoDataSwitch.apk ScreenRes.apk SliderPercent.apk OxygenOSTweaks.apk OxygenOSTweaks.txt BtBatteryFix.apk
+          rel modules-other "Modules for HyperOS / OxygenOS" notes_other.md ColorSaver.zip ImmersiveNav.zip ImmersiveNavX.apk AutoDataSwitch.apk ScreenRes.apk SliderPercent.apk OxygenOSTweaks.apk OxygenOSTweaks.txt BtBatteryFix.apk
