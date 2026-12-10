@@ -17,4 +17,8 @@ fi
 if [ -f $D/whitelist_added ]; then
   while read -r p; do [ -n "$p" ] && cmd deviceidle whitelist -$p >/dev/null 2>&1; done < $D/whitelist_added
 fi
+# heat caps: GPU and charging back to normal, CPU back to the ROM's own limits
+[ -f $D/heat_base ] && while read -r p v; do [ -n "$v" ] && echo $v > $p/scaling_max_freq 2>/dev/null; done < $D/heat_base
+echo 0 > /sys/class/kgsl/kgsl-3d0/max_pwrlevel 2>/dev/null
+echo 0 > /sys/class/power_supply/battery/charge_control_limit 2>/dev/null
 rm -rf $D

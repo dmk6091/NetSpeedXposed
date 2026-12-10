@@ -72,6 +72,9 @@ for g in background; do
 done
 log "small cores: $small"
 
+# 5. Heat caps while riding / charging in the heat (own loop, see heat.sh)
+sh $MODDIR/heat.sh &
+
 applied() { echo "$(date '+%m-%d %H:%M') small=$small" > $D/state; }
 applied
 log "applied"

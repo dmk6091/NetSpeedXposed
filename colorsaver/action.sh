@@ -21,5 +21,8 @@ for g in background system-background top-app; do
   [ -f /dev/cpuset/$g/cpus ] && echo "  $g: $(cat /dev/cpuset/$g/cpus)"
 done
 echo ""
+echo "Heat caps (level, battery, since): $(cat $D/heat_state 2>/dev/null || echo off)"
+echo "  battery now: $(( $(cat /sys/class/power_supply/battery/temp) / 10 )) C  (levels at 40 / 42 / 45 C, edit /data/adb/colorsaver/heat.conf)"
+echo ""
 echo "Last log lines:"
 tail -n 5 $D/log.txt 2>/dev/null | sed 's/^/  /'
