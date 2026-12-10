@@ -53,11 +53,13 @@ for p in persist.vendor.ims.disableDebugLogs persist.vendor.ims.disableADBLogs \
   [ -n "$(getprop $p)" ] && pset $p 1
 done
 
-# 3. No Wi-Fi / Bluetooth scanning while they are switched off
-gset wifi_scan_always_enabled 0
+# 3. No Bluetooth scanning while Bluetooth is off. Wi-Fi scanning stays as ColorOS set it:
+#    turning it off made location jump by hundreds of metres (v1.0).
 gset ble_scan_always_enabled 0
 
-# 4. Background apps on the small CPU cores (slowest cluster = lowest top speed)
+# 4. Background apps on the small CPU cores (slowest cluster = lowest top speed).
+#    Only "background" (apps you are not using); "system-background" holds system services
+#    and limiting it made the phone feel sluggish (v1.0), so it is left alone.
 small=""; best=999999999
 for pol in /sys/devices/system/cpu/cpufreq/policy*; do
   m=$(cat $pol/cpuinfo_max_freq 2>/dev/null) || continue
@@ -65,7 +67,7 @@ for pol in /sys/devices/system/cpu/cpufreq/policy*; do
 done
 small=$(echo "$small" | sed 's/,$//')
 CS=/dev/cpuset
-for g in background system-background; do
+for g in background; do
   [ -f $CS/$g/cpus ] && save "cpuset:$g" "$(cat $CS/$g/cpus)"
 done
 log "small cores: $small"
@@ -77,7 +79,7 @@ log "applied"
 # keep the cpuset (ColorOS performance services can rewrite it); one read per group per minute
 [ -n "$small" ] || exit 0
 while true; do
-  for g in background system-background; do
+  for g in background; do
     f=$CS/$g/cpus
     [ -f $f ] || continue
     cur=$(cat $f)

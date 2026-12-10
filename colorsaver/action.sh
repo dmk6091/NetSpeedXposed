@@ -14,7 +14,7 @@ echo ""
 echo "Always allowed in deep sleep (added by this module):"
 [ -s $D/whitelist_added ] && sed 's/^/  /' $D/whitelist_added || echo "  (already allowed by ColorOS)"
 echo ""
-echo "Scanning while off: Wi-Fi $(settings get global wifi_scan_always_enabled), Bluetooth $(settings get global ble_scan_always_enabled)  (0 = off)"
+echo "Bluetooth scanning while off: $(settings get global ble_scan_always_enabled)  (0 = off)"
 echo ""
 echo "CPU cores for background apps:"
 for g in background system-background top-app; do
