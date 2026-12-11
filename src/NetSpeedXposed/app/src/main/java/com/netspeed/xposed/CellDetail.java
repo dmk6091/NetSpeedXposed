@@ -375,6 +375,17 @@ final class CellDetail {
             t = tm.getDataNetworkType();
             if (t == TelephonyManager.NETWORK_TYPE_UNKNOWN) t = tm.getVoiceNetworkType();
         } catch (Throwable ignored) { }
+        if (t == TelephonyManager.NETWORK_TYPE_IWLAN) {   // Wi-Fi calling: show the tower you are on, not "WiFi"
+            int w = TelephonyManager.NETWORK_TYPE_UNKNOWN;
+            try {
+                Object nri = ss == null ? null : XposedHelpers.callMethod(ss, "getNetworkRegistrationInfo", 2, 1);   // DOMAIN_PS, TRANSPORT_TYPE_WWAN
+                if (nri != null) w = (Integer) XposedHelpers.callMethod(nri, "getAccessNetworkTechnology");
+            } catch (Throwable ignored) { }
+            if (w == TelephonyManager.NETWORK_TYPE_UNKNOWN || w == TelephonyManager.NETWORK_TYPE_IWLAN) {
+                try { w = tm.getVoiceNetworkType(); } catch (Throwable ignored) { }
+            }
+            if (w != TelephonyManager.NETWORK_TYPE_UNKNOWN && w != TelephonyManager.NETWORK_TYPE_IWLAN) t = w;
+        }
         switch (t) {
             case TelephonyManager.NETWORK_TYPE_NR:
                 return "5G";
