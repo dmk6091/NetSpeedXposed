@@ -1655,9 +1655,9 @@ final class ReadableBar extends View {
         try {
             if (look2 && dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP)) {
                 float tx = wdEnd + 10;
-                tx = textB(c, "TR ", tx, y(P1A), 50, 12, semi, fade(grey(), 0.8f));
-                tx = textB(c, String.format(Locale.US, dayKm < 100 ? "%.1f" : "%.0f", dayKm), tx, y(P1A), 50, 15, bold, teal());
-                textB(c, "km", tx + 1, y(P1A), 50, 12, semi, fade(grey(), 0.8f));
+                tx = textB(c, "TR ", tx, y(P1A) + 4, 50, 14, semi, fade(grey(), 0.8f));
+                tx = textB(c, String.format(Locale.US, dayKm < 100 ? "%.1f" : "%.0f", dayKm), tx, y(P1A) + 4, 50, 18, bold, teal());
+                textB(c, "km", tx + 1, y(P1A) + 4, 50, 14, semi, fade(grey(), 0.8f));
             }
         } catch (Throwable ignored) { }
         // time left in the current period (day until sunset, night until sunrise), thin faint row above the weekday
