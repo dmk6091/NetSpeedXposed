@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="OxygenOS Tweaks" android:allowBackup="false">
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription"
@@ -27,6 +28,21 @@
             android:exported="true"
             android:label="Network mode"
             android:icon="@drawable/ost_tile_timeout"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <!-- advanced reboot from the power menu: System UI asks, the app (which has root) runs it -->
+        <receiver android:name=".RebootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.dmk.ostweaks.REBOOT" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".DataSimTile"
+            android:exported="true"
+            android:label="Data SIM"
+            android:icon="@drawable/ost_tile_datasim"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

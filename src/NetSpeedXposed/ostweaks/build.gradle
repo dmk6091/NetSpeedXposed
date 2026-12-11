@@ -3,6 +3,17 @@ plugins {
     id 'com.android.application'
 }
 
+// Fingerprint of this module's sources: the in-app updater compares it with the one published
+// next to the release APK (OxygenOSTweaks.txt), so other modules' builds don't count as updates.
+def ostSrcHash = {
+    def md = java.security.MessageDigest.getInstance('SHA-1')
+    fileTree('src/main').files.sort { it.path }.each { f -> md.update(f.path.substring(projectDir.path.length()).bytes); md.update(f.bytes) }
+    md.digest().encodeHex().toString().substring(0, 12)
+}()
+def ostVersion = '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: 'local')
+new File(projectDir, 'build').mkdirs()
+new File(projectDir, 'build/ost_version.txt').text = ostVersion + ' ' + ostSrcHash + '\n'
+
 android {
     namespace 'com.dmk.ostweaks'
     compileSdk 35
@@ -12,7 +23,8 @@ android {
         minSdk 30
         targetSdk 35
         versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1') + 1000
-        versionName '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: 'local')
+        versionName ostVersion
+        resValue 'string', 'ost_src_hash', ostSrcHash
     }
 
     signingConfigs {

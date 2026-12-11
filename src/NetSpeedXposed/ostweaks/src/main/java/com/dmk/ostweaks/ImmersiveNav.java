@@ -130,6 +130,22 @@ public class ImmersiveNav {
     }
 
     private static boolean zeroNav(WindowManager.LayoutParams lp, int navType) {
+        boolean changed = false;
+        // Android 16/17: the window manager lays the nav bar out with the per-rotation copies
+        // (paramsForRotation), so those need the same treatment as the main params.
+        try {
+            Object rot = XposedHelpers.getObjectField(lp, "paramsForRotation");
+            if (rot instanceof WindowManager.LayoutParams[]) {
+                for (WindowManager.LayoutParams r : (WindowManager.LayoutParams[]) rot) {
+                    if (r != null && r != lp && zeroProviders(r, navType)) changed = true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (zeroProviders(lp, navType)) changed = true;
+        return changed;
+    }
+
+    private static boolean zeroProviders(WindowManager.LayoutParams lp, int navType) {
         Object[] provs = providers(lp);
         if (provs == null) return false;
         boolean changed = false;

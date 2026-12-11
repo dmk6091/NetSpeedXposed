@@ -60,6 +60,10 @@ public class MainActivity extends Activity {
         sv.addView(root);
         root.addView(text("OxygenOS Tweaks", 26, TXT, true));
         root.addView(text("Changes apply after System UI restarts", 13, DIM, false));
+        Updater.card(this, root);
+        String upd = getIntent() == null ? null : getIntent().getStringExtra("updated");
+        if (upd != null) Toast.makeText(this, upd.startsWith("failed") ? "Update " + upd
+                : "Updated to " + upd + " — System UI restarted", Toast.LENGTH_LONG).show();
 
         LinearLayout c = card(root, "STATUS BAR PADDING");
         seek(c, "Left", 0, 60, padL, v -> padL = v);
@@ -69,7 +73,8 @@ public class MainActivity extends Activity {
 
         c = card(root, "STATUS BAR");
         toggle(c, "Carrier name", "System UI carrier label", carrierOn, v -> carrierOn = v);
-        flag(c, "ostweaks_vonr", "VoNR / VoLTE icons", "Instead of HD");
+        flag(c, "ostweaks_sbauto", "Auto icon colour", "White icons when the area behind the status bar is dark, dark icons when light");
+        voIconChoice(c);
 
         c = card(root, "IMMERSIVE NAVIGATION");
         flag(c, "ostweaks_inav_apps", "In apps", "Transparent nav bar and gesture area");
@@ -113,7 +118,7 @@ public class MainActivity extends Activity {
     // ---- state ----
     void load() {
         String[] keys = {"ostweaks_vonr", "ostweaks_inav_apps", "ostweaks_inav_home", "ostweaks_inav_kb", "ostweaks_kb_gap",
-                "ostweaks_settings", "ostweaks_phone", "ostweaks_eyecare", "ostweaks_slider", "ostweaks_dock5", "ostweaks_dock_sug", "ostweaks_dock_anim"};
+                "ostweaks_settings", "ostweaks_phone", "ostweaks_eyecare", "ostweaks_slider", "ostweaks_dock5", "ostweaks_dock_sug", "ostweaks_dock_anim", "ostweaks_sbauto"};
         for (String k : keys) flags.put(k, Settings.System.getInt(getContentResolver(), k, (k.equals("ostweaks_dock5") || k.equals("ostweaks_dock_sug") || k.equals("ostweaks_dock_anim")) ? 0 : 1) != 0);
         String v = Settings.System.getString(getContentResolver(), "ostweaks_sb_padding");
         if (v != null) {
@@ -136,6 +141,7 @@ public class MainActivity extends Activity {
         for (Map.Entry<String, Boolean> e : flags.entrySet())
             sb.append("settings put system ").append(e.getKey()).append(' ').append(e.getValue() ? 1 : 0).append("; ");
         sb.append("settings put system ostweaks_dock_sug_n ").append(sugN).append("; ");
+        if (voIcon != 2) sb.append("settings put system ostweaks_vostyle ").append(voIcon).append("; ");
         sb.append("settings put system ostweaks_sb_padding '").append((int) padL).append(',').append((int) padR)
                 .append(',').append(romTop ? -1 : (int) padT).append("'; ");
         sb.append(carrierOn ? "settings delete secure carrier_info_settings_show; "
@@ -204,6 +210,7 @@ public class MainActivity extends Activity {
                 {"System UI: padding", "padding: status bar padding hooks \\((\\d+)\\)", null},
                 {"System UI: carrier name", "carrier name in status bar allowed \\((\\d+)\\)", null},
                 {"System UI: VoNR / VoLTE icons", "VoNR/VoLTE icons on \\((\\d+)", "ostweaks_vonr"},
+                {"System UI: auto icon colour", "auto tint: (sampling)", "ostweaks_sbauto"},
                 {"System UI: immersive nav", "ImmersiveNav: active in com\\.android\\.systemui", "ostweaks_inav_apps"},
                 {"Launcher: immersive nav", "ImmersiveNav: active in com\\.android\\.launcher", "ostweaks_inav_home"},
                 {"Launcher: 5-icon dock", "dock: 5 icons \\((\\d+) hooks\\)", "ostweaks_dock5"},
@@ -362,6 +369,48 @@ public class MainActivity extends Activity {
         sw.setOnCheckedChangeListener((CompoundButton b, boolean v) -> cb.set(v));
         r.addView(sw);
         c.addView(r);
+    }
+
+    int voIcon; // 0 OxygenOS, 1 ColorOS HD, 2 off
+
+    /** VoLTE / VoNR icon: OxygenOS text icons, ColorOS HD+ / HD, or none. */
+    void voIconChoice(LinearLayout c) {
+        voIcon = !Boolean.TRUE.equals(flags.get("ostweaks_vonr")) ? 2
+                : Settings.System.getInt(getContentResolver(), "ostweaks_vostyle", 0) == 1 ? 1 : 0;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(8), 0, dp(8));
+        box.addView(text("VoLTE / VoNR icon", 15, TXT, false));
+        box.addView(text("Style of the HD voice icon next to the signal bars, Wi-Fi calling included", 12, DIM, false));
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(round(0xFF2A2D34, 20));
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        String[] names = {"OxygenOS", "ColorOS HD", "Off"};
+        final TextView[] tv = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            TextView t = text(names[i], 14, TXT, false);
+            t.setGravity(Gravity.CENTER);
+            t.setOnClickListener(v -> {
+                voIcon = k;
+                flags.put("ostweaks_vonr", k != 2);
+                for (int j = 0; j < 3; j++) {
+                    tv[j].setBackground(j == k ? round(ACC, 17) : null);
+                    tv[j].setTextColor(j == k ? Color.WHITE : TXT);
+                }
+            });
+            tv[i] = t;
+            seg.addView(t, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        }
+        for (int j = 0; j < 3; j++) {
+            tv[j].setBackground(j == voIcon ? round(ACC, 17) : null);
+            tv[j].setTextColor(j == voIcon ? Color.WHITE : TXT);
+        }
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = dp(10);
+        box.addView(seg, sp);
+        c.addView(box);
     }
 
     void flag(LinearLayout c, String key, String name, String sub) {
