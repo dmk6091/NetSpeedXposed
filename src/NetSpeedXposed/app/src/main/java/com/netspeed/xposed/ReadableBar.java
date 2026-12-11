@@ -112,7 +112,8 @@ final class ReadableBar extends View {
     int battPct = -1;
     private boolean battPctMoved;   // the phone battery level is drawn after the BAT temperature: not again in the right column
     double[] latLon = {18.62, 73.80};
-    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f;
+    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f, modem = Float.NaN;
+    int skinTrend = 0;
     float ghz = Float.NaN;
     long ramFree = -1, ramTotal = -1;
     float wxVis = Float.NaN;
@@ -2171,11 +2172,17 @@ final class ReadableBar extends View {
             its.add(new Item(8, 24).t("R ", 14, semi, dim).t(String.format(Locale.US, "%.1f", g), 22, bold, low ? orange() : green()).t("G", 14, semi, dim));
         }
         if (false && deep >= 0 && Cfg.b(Cfg.SH_SLEEP, Cfg.D_SH_SLEEP)) its.add(new Item(6, 24).t("S ", 14, semi, dim).t(deep + "%", 22, bold, deep >= 60 ? green() : deep >= 30 ? yellow() : orange()));
-        if (!Float.isNaN(skin) && skin > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN))
-            its.add(new Item(5, 24).t("SK ", 14, semi, dim).t(Math.round(skin) + "\u00b0", 22, bold, skin >= 45 ? red() : skin >= 40 ? orange() : skin >= 36 ? yellow() : green()));
+        if (!Float.isNaN(skin) && skin > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN)) {
+            int skc = skin >= 45 ? red() : skin >= 40 ? orange() : skin >= 36 ? yellow() : green();
+            Item sk = new Item(7, 24).t("SK ", 14, semi, dim).t(Math.round(skin) + "\u00b0", 22, bold, skc);
+            if (skinTrend > 0) sk.t("\u2197", 18, bold, orange()); else if (skinTrend < 0) sk.t("\u2198", 18, bold, teal());
+            its.add(sk);
+        }
+        if (!Float.isNaN(modem) && modem > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN))
+            its.add(new Item(5, 24).t("MD ", 14, semi, dim).t(Math.round(modem) + "\u00b0", 22, bold, modem >= 55 ? red() : modem >= 48 ? orange() : modem >= 42 ? yellow() : green()));
         if (dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP))   // always shown (0.0 until you move); ranks above uptime, which steps aside if the row is short
             its.add(new Item(5, 24).t("TR ", 14, semi, dim).t(String.format(Locale.US, dayKm < 100 ? "%.1f" : "%.0f", dayKm), 22, bold, teal()).t("km", 14, semi, dim));
-        if (Cfg.b(Cfg.SH_UPTIME, Cfg.D_SH_UPTIME)) {
+        if (false && Cfg.b(Cfg.SH_UPTIME, Cfg.D_SH_UPTIME)) {   // uptime dropped from this row (MD / SK trend took its place)
             long m = android.os.SystemClock.elapsedRealtime() / 60000L;
             String up = m >= 1440 ? (m / 1440) + "d" : m >= 60 ? (m / 60) + "h" + (m % 60) + "m" : m + "m";
             its.add(new Item(4, 24).t("UP ", 14, semi, dim).t(up, 22, bold, teal()));
