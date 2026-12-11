@@ -112,7 +112,7 @@ final class ReadableBar extends View {
     int battPct = -1;
     private boolean battPctMoved;   // the phone battery level is drawn after the BAT temperature: not again in the right column
     double[] latLon = {18.62, 73.80};
-    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f, modem = Float.NaN, disp = Float.NaN;
+    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f, modem = Float.NaN, disp = Float.NaN, hx = Float.NaN;
     int skinTrend = 0;
     float ghz = Float.NaN;
     long ramFree = -1, ramTotal = -1;
@@ -1651,6 +1651,15 @@ final class ReadableBar extends View {
             String ini = moonInitials();
             if (ini != null && look2) wdEnd = textB(c, ini, wdEnd + 8, y(P1A), 50, 15, semi, fade(grey(), 0.75f));
         } catch (Throwable ignored) { }
+        // trip distance today, small, after the day type and moon phase (does not move the temperatures)
+        try {
+            if (look2 && dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP)) {
+                float tx = wdEnd + 10;
+                tx = textB(c, "TR ", tx, y(P1A), 50, 12, semi, fade(grey(), 0.8f));
+                tx = textB(c, String.format(Locale.US, dayKm < 100 ? "%.1f" : "%.0f", dayKm), tx, y(P1A), 50, 15, bold, teal());
+                textB(c, "km", tx + 1, y(P1A), 50, 12, semi, fade(grey(), 0.8f));
+            }
+        } catch (Throwable ignored) { }
         // time left in the current period (day until sunset, night until sunrise), thin faint row above the weekday
         try {
             if (look2) {
@@ -2211,7 +2220,12 @@ final class ReadableBar extends View {
             its.add(new Item(5, 24).t("MD ", 14, semi, dim).t(Math.round(modem) + "\u00b0", 22, bold, modem >= 55 ? red() : modem >= 48 ? orange() : modem >= 42 ? yellow() : green()));
         if (!Float.isNaN(disp) && disp > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN))
             its.add(new Item(5, 24).t("DP ", 14, semi, dim).t(Math.round(disp) + "\u00b0", 22, bold, disp >= 47 ? red() : disp >= 43 ? orange() : disp >= 40 ? yellow() : green()));
-        if (dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP))   // always shown (0.0 until you move); ranks above uptime, which steps aside if the row is short
+        Item hxItem = null;
+        if (!Float.isNaN(hx) && hx > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN)) {
+            hxItem = new Item(3, 24).t("HX ", 14, semi, dim).t(Math.round(hx) + "\u00b0", 22, bold, hx >= 55 ? red() : hx >= 48 ? orange() : hx >= 42 ? yellow() : green());
+            its.add(hxItem);
+        }
+        if (false && dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP))   // moved to the weekday line; always shown (0.0 until you move); ranks above uptime, which steps aside if the row is short
             its.add(new Item(5, 24).t("TR ", 14, semi, dim).t(String.format(Locale.US, dayKm < 100 ? "%.1f" : "%.0f", dayKm), 22, bold, teal()).t("km", 14, semi, dim));
         if (false && Cfg.b(Cfg.SH_UPTIME, Cfg.D_SH_UPTIME)) {   // uptime dropped from this row (MD / SK trend took its place)
             long m = android.os.SystemClock.elapsedRealtime() / 60000L;
@@ -2229,6 +2243,11 @@ final class ReadableBar extends View {
             }
         }
         if (x1 - x0 < 60) return;
+        if (hxItem != null) {   // HX is the first to step aside: the row keeps its size and the sun keeps its room
+            float t0 = 14 * Math.max(0, its.size() - 1);
+            for (Item it : its) t0 += it.w();
+            if (t0 > x1 - x0) its.remove(hxItem);
+        }
         // shrink the whole row a little (down to 66%) before dropping anything, so SK / TR / UP stay when Bluetooth etc. take room
         float tot = 0;
         for (Item it : its) tot += it.w();
