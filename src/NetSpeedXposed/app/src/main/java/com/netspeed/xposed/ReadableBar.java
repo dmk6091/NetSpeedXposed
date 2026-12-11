@@ -112,7 +112,7 @@ final class ReadableBar extends View {
     int battPct = -1;
     private boolean battPctMoved;   // the phone battery level is drawn after the BAT temperature: not again in the right column
     double[] latLon = {18.62, 73.80};
-    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f, modem = Float.NaN, disp = Float.NaN, hx = Float.NaN;
+    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f, modem = Float.NaN, disp = Float.NaN, hx = Float.NaN, cm = Float.NaN;
     int skinTrend = 0;
     float ghz = Float.NaN;
     long ramFree = -1, ramTotal = -1;
@@ -2220,10 +2220,14 @@ final class ReadableBar extends View {
             its.add(new Item(5, 24).t("MD ", 14, semi, dim).t(Math.round(modem) + "\u00b0", 22, bold, modem >= 55 ? red() : modem >= 48 ? orange() : modem >= 42 ? yellow() : green()));
         if (!Float.isNaN(disp) && disp > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN))
             its.add(new Item(5, 24).t("DP ", 14, semi, dim).t(Math.round(disp) + "\u00b0", 22, bold, disp >= 47 ? red() : disp >= 43 ? orange() : disp >= 40 ? yellow() : green()));
-        Item hxItem = null;
+        Item hxItem = null, cmItem = null;   // NP: hottest of NPU and memory; CM: hottest of camera and flash
         if (!Float.isNaN(hx) && hx > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN)) {
-            hxItem = new Item(3, 24).t("HX ", 14, semi, dim).t(Math.round(hx) + "\u00b0", 22, bold, hx >= 55 ? red() : hx >= 48 ? orange() : hx >= 42 ? yellow() : green());
+            hxItem = new Item(3, 24).t("NP ", 14, semi, dim).t(Math.round(hx) + "\u00b0", 22, bold, hx >= 55 ? red() : hx >= 48 ? orange() : hx >= 42 ? yellow() : green());
             its.add(hxItem);
+        }
+        if (!Float.isNaN(cm) && cm > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN)) {
+            cmItem = new Item(2, 24).t("CM ", 14, semi, dim).t(Math.round(cm) + "\u00b0", 22, bold, cm >= 55 ? red() : cm >= 48 ? orange() : cm >= 42 ? yellow() : green());
+            its.add(cmItem);
         }
         if (false && dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP))   // moved to the weekday line; always shown (0.0 until you move); ranks above uptime, which steps aside if the row is short
             its.add(new Item(5, 24).t("TR ", 14, semi, dim).t(String.format(Locale.US, dayKm < 100 ? "%.1f" : "%.0f", dayKm), 22, bold, teal()).t("km", 14, semi, dim));
@@ -2243,10 +2247,14 @@ final class ReadableBar extends View {
             }
         }
         if (x1 - x0 < 60) return;
-        if (hxItem != null) {   // HX is the first to step aside: the row keeps its size and the sun keeps its room
-            float t0 = 14 * Math.max(0, its.size() - 1);
-            for (Item it : its) t0 += it.w();
-            if (t0 > x1 - x0) its.remove(hxItem);
+        {   // CM, then NP, step aside first: the row keeps its size and the sun keeps its room
+            Item[] extra = {cmItem, hxItem};
+            for (Item ex : extra) {
+                if (ex == null) continue;
+                float t0 = 14 * Math.max(0, its.size() - 1);
+                for (Item it : its) t0 += it.w();
+                if (t0 > x1 - x0) its.remove(ex);
+            }
         }
         // shrink the whole row a little (down to 66%) before dropping anything, so SK / TR / UP stay when Bluetooth etc. take room
         float tot = 0;

@@ -740,7 +740,7 @@ final class DualRow {
 
         // Values filled in by the worker thread.
         volatile float cpuTemp = Float.NaN;
-        volatile float gpuTemp = Float.NaN, skinTemp = Float.NaN, modemTemp = Float.NaN, dispTemp = Float.NaN, otherTemp = Float.NaN;
+        volatile float gpuTemp = Float.NaN, skinTemp = Float.NaN, modemTemp = Float.NaN, dispTemp = Float.NaN, otherTemp = Float.NaN, camTemp = Float.NaN;
         volatile int skinTrend = 0;
         private final float[] skinHist = new float[24];
         private int skinHistN = 0;
@@ -2744,6 +2744,7 @@ final class DualRow {
             rb.modem = modemTemp;
             rb.disp = dispTemp;
             rb.hx = otherTemp;
+            rb.cm = camTemp;
             rb.skinTrend = skinTrend;
             rb.ghz = cpuGhz;
             rb.ramFree = ramFree;
@@ -4921,7 +4922,8 @@ final class DualRow {
                     skinTemp = readSkinTemp(ctx);
                     modemTemp = readModemTemp();
                     dispTemp = readDisplayTemp();
-                    otherTemp = readOtherTemp();
+                    otherTemp = readOtherTemp(false);
+                    camTemp = readOtherTemp(true);
                     if (!Float.isNaN(skinTemp)) {   // trend: now vs about 2 minutes ago (24 samples x 5 s)
                         if (skinHistN == skinHist.length) { System.arraycopy(skinHist, 1, skinHist, 0, skinHist.length - 1); skinHistN--; }
                         skinHist[skinHistN++] = skinTemp;
@@ -5322,8 +5324,8 @@ final class DualRow {
     }
 
     /** Skin (outer body) temperature: Android's own sensor first, then thermal zones named skin / quiet / xo-therm. */
-    /** Hottest of camera, NPU, memory and flash sensors ("HX"). */
-    private static float readOtherTemp() {
+    /** Hottest of the NPU and memory sensors ("NP"), or of the camera and flash sensors ("CM"). */
+    private static float readOtherTemp(boolean camera) {
         float max = Float.NaN;
         try {
             File[] zones = new File("/sys/class/thermal").listFiles();
@@ -5333,7 +5335,9 @@ final class DualRow {
                 String type = readLine(new File(z, "type"));
                 if (type == null) continue;
                 String t = type.toLowerCase(Locale.US);
-                if (!(t.startsWith("camera") || t.startsWith("nsp") || t.startsWith("ddr") || t.startsWith("flash") || t.startsWith("video"))) continue;
+                boolean cam = t.startsWith("camera") || t.startsWith("flash") || t.startsWith("video");
+                boolean np = t.startsWith("nsp") || t.startsWith("ddr");
+                if (camera ? !cam : !np) continue;
                 String v = readLine(new File(z, "temp"));
                 if (v == null) continue;
                 float c = Float.parseFloat(v.trim());
