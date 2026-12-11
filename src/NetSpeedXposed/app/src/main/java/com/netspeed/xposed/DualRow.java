@@ -740,7 +740,7 @@ final class DualRow {
 
         // Values filled in by the worker thread.
         volatile float cpuTemp = Float.NaN;
-        volatile float gpuTemp = Float.NaN, skinTemp = Float.NaN, modemTemp = Float.NaN;
+        volatile float gpuTemp = Float.NaN, skinTemp = Float.NaN, modemTemp = Float.NaN, dispTemp = Float.NaN;
         volatile int skinTrend = 0;
         private final float[] skinHist = new float[24];
         private int skinHistN = 0;
@@ -2742,6 +2742,7 @@ final class DualRow {
             rb.gpu = gpuTemp;
             rb.skin = skinTemp;
             rb.modem = modemTemp;
+            rb.disp = dispTemp;
             rb.skinTrend = skinTrend;
             rb.ghz = cpuGhz;
             rb.ramFree = ramFree;
@@ -4918,6 +4919,7 @@ final class DualRow {
                 if (Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN)) {
                     skinTemp = readSkinTemp(ctx);
                     modemTemp = readModemTemp();
+                    dispTemp = readDisplayTemp();
                     if (!Float.isNaN(skinTemp)) {   // trend: now vs about 2 minutes ago (24 samples x 5 s)
                         if (skinHistN == skinHist.length) { System.arraycopy(skinHist, 1, skinHist, 0, skinHist.length - 1); skinHistN--; }
                         skinHist[skinHistN++] = skinTemp;
@@ -5318,6 +5320,29 @@ final class DualRow {
     }
 
     /** Skin (outer body) temperature: Android's own sensor first, then thermal zones named skin / quiet / xo-therm. */
+    private static float readDisplayTemp() {
+        float max = Float.NaN;
+        try {
+            File[] zones = new File("/sys/class/thermal").listFiles();
+            if (zones == null) return max;
+            for (File z : zones) {
+                if (!z.getName().startsWith("thermal_zone")) continue;
+                String type = readLine(new File(z, "type"));
+                if (type == null) continue;
+                String t = type.toLowerCase(Locale.US);
+                if (!(t.startsWith("display") || t.contains("lcd") || t.contains("panel"))) continue;
+                String v = readLine(new File(z, "temp"));
+                if (v == null) continue;
+                float c = Float.parseFloat(v.trim());
+                if (c > 1000) c /= 1000f;
+                if (c <= 0 || c > 150) continue;
+                if (Float.isNaN(max) || c > max) max = c;
+            }
+        } catch (Throwable ignored) { }
+        if (Float.isNaN(max)) logOnce("disp-none", "no readable display temperature found");
+        return max;
+    }
+
     private static float readModemTemp() {
         float max = Float.NaN;
         try {

@@ -112,7 +112,7 @@ final class ReadableBar extends View {
     int battPct = -1;
     private boolean battPctMoved;   // the phone battery level is drawn after the BAT temperature: not again in the right column
     double[] latLon = {18.62, 73.80};
-    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f, modem = Float.NaN;
+    float gpu = Float.NaN, skin = Float.NaN, dayKm = -1f, modem = Float.NaN, disp = Float.NaN;
     int skinTrend = 0;
     float ghz = Float.NaN;
     long ramFree = -1, ramTotal = -1;
@@ -472,6 +472,35 @@ final class ReadableBar extends View {
             brightA = 255;
         }
         return brightA;
+    }
+
+    private float sunFrac = 1f;
+    private long sunFracAt = 0;
+
+    /** Screen brightness 0..1 (real display brightness, else the setting); checked every 2 s. */
+    private float screenFrac() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - sunFracAt < 2000) return sunFrac;
+        sunFracAt = now;
+        float frac = -1;
+        try {
+            Object bi = getContext().getDisplay().getClass().getMethod("getBrightnessInfo").invoke(getContext().getDisplay());
+            if (bi != null) {
+                Class<?> k = bi.getClass();
+                float br = k.getField("brightness").getFloat(bi), mn = k.getField("brightnessMinimum").getFloat(bi),
+                        mx = k.getField("brightnessMaximum").getFloat(bi);
+                if (mx > mn) frac = (br - mn) / (mx - mn);
+            }
+        } catch (Throwable ignored) { }
+        if (frac < 0) {
+            try {
+                frac = android.provider.Settings.System.getFloat(getContext().getContentResolver(), "screen_brightness_float");
+            } catch (Throwable e) {
+                try { frac = android.provider.Settings.System.getInt(getContext().getContentResolver(), "screen_brightness", 255) / 255f; } catch (Throwable ignored) { frac = 1f; }
+            }
+        }
+        sunFrac = Math.max(0f, Math.min(1f, frac));
+        return sunFrac;
     }
 
     @Override
@@ -2180,12 +2209,24 @@ final class ReadableBar extends View {
         }
         if (!Float.isNaN(modem) && modem > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN))
             its.add(new Item(5, 24).t("MD ", 14, semi, dim).t(Math.round(modem) + "\u00b0", 22, bold, modem >= 55 ? red() : modem >= 48 ? orange() : modem >= 42 ? yellow() : green()));
+        if (!Float.isNaN(disp) && disp > 0 && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN))
+            its.add(new Item(5, 24).t("DP ", 14, semi, dim).t(Math.round(disp) + "\u00b0", 22, bold, disp >= 47 ? red() : disp >= 43 ? orange() : disp >= 40 ? yellow() : green()));
         if (dayKm >= 0f && Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP))   // always shown (0.0 until you move); ranks above uptime, which steps aside if the row is short
             its.add(new Item(5, 24).t("TR ", 14, semi, dim).t(String.format(Locale.US, dayKm < 100 ? "%.1f" : "%.0f", dayKm), 22, bold, teal()).t("km", 14, semi, dim));
         if (false && Cfg.b(Cfg.SH_UPTIME, Cfg.D_SH_UPTIME)) {   // uptime dropped from this row (MD / SK trend took its place)
             long m = android.os.SystemClock.elapsedRealtime() / 60000L;
             String up = m >= 1440 ? (m / 1440) + "d" : m >= 60 ? (m / 60) + "h" + (m % 60) + "m" : m + "m";
             its.add(new Item(4, 24).t("UP ", 14, semi, dim).t(up, 22, bold, teal()));
+        }
+        {   // calm red sun: the phone is hot while the screen is bright and it is warm outside (an estimate of "hot in the sun")
+            float out = Float.NaN;
+            try { if (wxTemp != null) out = Float.parseFloat(wxTemp.trim()); } catch (Throwable ignored) { }
+            boolean hotPhone = (!Float.isNaN(skin) && skin >= 40f) || (!Float.isNaN(disp) && disp >= 43f);
+            if (hotPhone && screenFrac() > 0.6f && (Float.isNaN(out) || out >= 30f) && Cfg.b(Cfg.SH_SKIN, Cfg.D_SH_SKIN)) {
+                boolean on = (System.currentTimeMillis() / 1000L) % 2 == 0;   // 1 s on, 1 s off
+                its.add(new Item(9, 24).g(on ? G_SUN : G_SPACE, 24, red()));
+                postInvalidateDelayed(1000);
+            }
         }
         if (x1 - x0 < 60) return;
         // shrink the whole row a little (down to 66%) before dropping anything, so SK / TR / UP stay when Bluetooth etc. take room
