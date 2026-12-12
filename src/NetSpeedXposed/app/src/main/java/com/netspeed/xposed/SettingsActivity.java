@@ -2445,6 +2445,7 @@ public class SettingsActivity extends Activity {
         String est = "1".equals(m.get("est")) || (dir != null && dir.endsWith("~")) ? "~" : "";
         String[][] rows = {
             {"HEADER"},
+            {"d  \u25b2\u25bc", "The small boxed d marks the SIM that carries your mobile data. The arrows show data going up (\u25b2) or down (\u25bc) right now.", live ? ("1".equals(m.get("data")) ? "this SIM carries data" : "not the data SIM") : null, "Both vanish while mobile data is switched off for that SIM. The network type stays, because the SIM is still on the network."},
             {"5G+ / 4G+ / 5G / 4G", "Network type your SIM is on. The + means several channels are joined for more speed.", live ? (rat == null ? "no network" : rat) : null, ""},
             {"\u2582\u2584\u2586\u2588 bars", "Signal strength as bars, same as the phone's own signal icon.", null, ""},
             {"SA / NSA", "How 5G is carried.", nr, "NSA = 5G speed on top of a 4G anchor connection. SA = pure 5G that needs no 4G."},
@@ -2460,9 +2461,13 @@ public class SettingsActivity extends Activity {
             {"n78 \u00b7 2.0km", "Channel group (band) in use and the distance to the tower.", g(m, "band") == null ? null : g(m, "band") + (g(m, "dist") == null ? "" : " \u00b7 " + g(m, "dist")), "Band = the radio frequency slot. n78 is 3.5 GHz: fast but short range. Lower bands such as B5 or B28 reach farther but are slower."},
             {"cells heard", "How many cells the phone can hear at the moment.", g(m, "cells"), ""},
             {"\u00b7 100 MHz", "Width of the channel, after the cells-heard number. More MHz, more speed.", g(m, "bw") == null ? null : g(m, "bw") + " MHz", "~ in front means the modem gave no width and this is the usual value for that band (100 MHz on n78, 10 MHz on n28)."},
+            {"PLACE AND TIME LINE"},
+            {"Ravet 1m \u00b7 18ms", "Left to right: the place the tower is in, how long you have been on this tower (45s, 3m, 1h05), the tower switches today (\u00d73, only when above 0) and the ping in ms (data SIM only).", g(m, "oncell") == null ? null : g(m, "oncell"), "A rising \u00d7 number means the phone keeps changing towers: you are on a cell edge or the network is unsettled. Ping colours: green under 60 ms, yellow under 150, orange under 400, red above."},
+            {"CQI 9", "Channel quality the phone reports, 0 to 15. Higher means the radio link can carry faster speeds.", null, "Green 10 and up, yellow 7 and up, orange 4 and up, red below 4. Shown only when the phone reports it."},
             {"TOWER AND CELL LINE"},
             {"12m \u00d73", "Time on this cell, and how many times you changed cells today.", g(m, "oncell") == null ? null : g(m, "oncell") + " on it, " + g(m, "ho") + " changes today", "A change of cell as you move is called a handover."},
             {"\u2197 arrow", "Direction from you to the tower.", dir, "Yellow = exact tower position. Grey with ~ = rough guess."},
+            {"Rotating steps", "The line after LOS clear changes every 8 seconds and goes through everything that applies: TX reach, rain, k-factor, angle, speed ceiling, tree loss, excess loss, hill loss, ducting and more. SIM 2 runs one step ahead of SIM 1, so the two boxes never show the same step at the same moment.", null, "Steps that do not apply right now are skipped, for example HILL when the path is clear, or TOWER vs sun at night."},
             {"FRES 82% / RAIN 20% / k 1.33 / TOWER 40\u00b0 left of sun / BULGE 3m / today \u2191\u221291 \u2193\u2212108 / Kp 5", "The bottom line of the box rotates every few seconds. FRES: how much of the signal path is clear (under 60% is partly blocked). RAIN: chance of rain here. k: how much the air bends the signal, 1.33 normal, above 1.5 ducting (signal overshoots). TOWER: where the tower is against the sun, near 0\u00b0 means glare for dishes (a ~ in front means the tower direction is only an estimate). BULGE: how much the Earth's curve hides at that distance. TX: how far a tower on this band usually reaches (a general figure for the band, not this tower), then how far you are from it; the box is green under 60% of that, yellow up to 100%, red beyond. Kp: magnetic storm level, shown only at 4 or more. today: the best and worst signal since midnight (shown once they differ). On the band line the channel width takes turns with the band's frequency and TDD / FDD (for bands the app knows).", null, "Frames with nothing to say are skipped. Turn the line off in Settings under SIM box."},
             {"LOS clear / LOS +6m", "Line of sight from you to the tower: clear, or how many metres of ground stick up in the way.", los == null || "0".equals(los) ? (live ? "clear" : null) : los + " m in the way", "LOS = line of sight, looked at from your place toward the tower."},
             {"\u2220+1\u00b0", "Angle you look up (+) or down (-) to the antenna.", ang == null ? null : est + (Integer.parseInt(ang) >= 0 ? "+" : "\u2212") + Math.abs(Integer.parseInt(ang)) + "\u00b0", ""},
@@ -2521,14 +2526,48 @@ public class SettingsActivity extends Activity {
                 col.addView(e);
             }
         }
+        // a full page (not a pop-up): top bar with the SIM switch, then the whole guide
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        boolean dk = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int pageBg = dk ? 0xFF0B1220 : 0xFFEAF2F7;
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(pageBg);
+        page.setFitsSystemWindows(true);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(16), dp(6), dp(8), dp(6));
+        TextView ttl = new TextView(this);
+        ttl.setText("SIM box guide" + (live ? " \u00b7 SIM " + Integer.parseInt(m.get("slot")) : ""));
+        ttl.setTextSize(18);
+        ttl.setTypeface(null, android.graphics.Typeface.BOLD);
+        ttl.setTextColor(fg);
+        bar.addView(ttl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (sims.size() > 1) {
+            Button other = new Button(this);
+            other.setText("Other SIM"); other.setAllCaps(false);
+            other.setOnClickListener(v -> {
+                for (java.util.Map<String, String> x : sims) if (!x.get("slot").equals(cur.get("slot"))) { dlg.dismiss(); showSimGuide(Integer.parseInt(x.get("slot"))); return; }
+            });
+            bar.addView(other);
+        }
+        Button refresh = new Button(this);
+        refresh.setText("Refresh"); refresh.setAllCaps(false);
+        refresh.setOnClickListener(v -> { dlg.dismiss(); showSimGuide(live ? Integer.parseInt(cur.get("slot")) : -1); });
+        bar.addView(refresh);
+        Button close = new Button(this);
+        close.setText("Close"); close.setAllCaps(false);
+        close.setOnClickListener(v -> dlg.dismiss());
+        bar.addView(close);
+        page.addView(bar);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(col);
-        new AlertDialog.Builder(this).setTitle("SIM box guide").setView(sv)
-                .setPositiveButton("Refresh", (d, w) -> showSimGuide(live ? Integer.parseInt(cur.get("slot")) : -1))
-                .setNeutralButton(sims.size() > 1 ? "Other SIM" : null, (d, w) -> {
-                    for (java.util.Map<String, String> x : sims) if (!x.get("slot").equals(cur.get("slot"))) { showSimGuide(Integer.parseInt(x.get("slot"))); return; }
-                })
-                .setNegativeButton("Close", null).show();
+        page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        dlg.setContentView(page);
+        dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(pageBg));
+        dlg.show();
     }
 
     private void showHeatHistory(final long win) {
