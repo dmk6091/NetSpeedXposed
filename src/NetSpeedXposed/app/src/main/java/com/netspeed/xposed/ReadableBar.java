@@ -3553,6 +3553,7 @@ final class ReadableBar extends View {
             if (si.nbr2 != null) k.append(";nbr2=").append(si.nbr2);
             k.append(";noisy=").append(si.noisy ? 1 : 0);
             { int cm = ceilMbps(si); if (cm > 0) k.append(";ceil=").append(cm); }
+            { String tn = treesNote(si); if (tn != null) k.append(";trees=").append(tn); int ex = excessDb(si); if (ex > 0) k.append(";excess=").append(ex); int hl = hillDb(si); if (hl > 0) k.append(";hill=").append(hl); if (ductLikely()) k.append(";duct=1"); }
             { int ls = lostState(si); if (ls > 0) k.append(";lost5g=").append(ls); }
             if (si.los >= 0) k.append(";los=").append(si.los);
             if (si.angle != Integer.MIN_VALUE) k.append(";angle=").append(si.angle);
@@ -4278,6 +4279,39 @@ final class ReadableBar extends View {
                 fr.add(f);
             }
         } catch (Throwable ignored) { }
+        try {   // leaf loss: a general note by band and season, not a measurement
+            String tn = treesNote(si);
+            if (tn != null) {
+                java.util.List<DSeg> f = new java.util.ArrayList<>();
+                f.add(new DSeg("TREES ", 16, semi, g)); f.add(new DSeg(tn, 20, bold, yellow())); f.add(new DSeg(" leaf loss", 16, semi, g));
+                fr.add(f);
+            }
+        } catch (Throwable ignored) { }
+        try {   // signal below what open ground would give at this distance
+            int ex = excessDb(si);
+            if (ex > 0) {
+                java.util.List<DSeg> f = new java.util.ArrayList<>();
+                f.add(new DSeg("EXCESS ", 16, semi, g)); f.add(new DSeg("~" + ex + " dB", 20, bold, ex < 10 ? green() : ex < 25 ? yellow() : orange())); f.add(new DSeg(" est.", 16, semi, g));
+                fr.add(f);
+            }
+        } catch (Throwable ignored) { }
+        try {   // a hill in the way: knife-edge loss
+            int hl = hillDb(si);
+            if (hl > 0) {
+                java.util.List<DSeg> f = new java.util.ArrayList<>();
+                f.add(new DSeg("HILL ", 16, semi, g)); f.add(new DSeg("\u2248" + hl + " dB", 20, bold, orange())); f.add(new DSeg(" loss", 16, semi, g));
+                fr.add(f);
+            }
+        } catch (Throwable ignored) { }
+        try {   // night / early morning with humid, still air: signals can carry far past the horizon
+            if (ductLikely()) {
+                java.util.List<DSeg> f = new java.util.ArrayList<>();
+                f.add(new DSeg("DUCT ", 16, semi, g)); f.add(new DSeg("likely", 20, bold, orange()));
+                double kk = kFactor();
+                if (!Double.isNaN(kk)) f.add(new DSeg(String.format(Locale.US, " k %.1f", kk), 16, semi, g));
+                fr.add(f);
+            }
+        } catch (Throwable ignored) { }
         try {
             boolean roughDir = si.bearing == null;   // the direction is only an estimate: shown with a ~
             double td = compassDeg(roughDir ? si.dirArrow : si.bearing);
@@ -4328,6 +4362,78 @@ final class ReadableBar extends View {
         } catch (Throwable ignored) { }
         if (fr.isEmpty()) return null;
         return fr;
+    }
+
+    /** Typical centre frequency in MHz of the SIM's main band, -1 unknown. */
+    private static int bandMHz(SimInfo si) {
+        if (si.band == null) return -1;
+        switch (si.band.split("[+ ,]")[0].trim()) {
+            case "n28": case "B28": return 750;
+            case "B20": return 800;
+            case "B5": return 850;
+            case "B8": return 900;
+            case "B3": return 1800;
+            case "B1": return 2100;
+            case "B40": return 2350;
+            case "B41": case "n41": return 2600;
+            case "n78": case "n77": return 3500;
+            default: return -1;
+        }
+    }
+
+    /** "~3 dB": rough extra loss through tree leaves for the band (more at higher frequency, more in the monsoon, June to September). */
+    private static String treesNote(SimInfo si) {
+        int f = bandMHz(si);
+        if (f < 0 || !si.inService) return null;
+        int db = f < 1000 ? 1 : f < 3000 ? 3 : 4;
+        int mo = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH);   // 5..8 = June..September
+        if (mo >= 5 && mo <= 8) db += 2;
+        return "~" + db + " dB";
+    }
+
+    /** Extra loss in dB over open ground: expected signal at this distance (free-space loss, assumed tower power) against the real one. -1 unknown. */
+    private static int excessDb(SimInfo si) {
+        int f = bandMHz(si);
+        double dm = distMetres(si.dist);
+        if (f < 0 || dm < 100 || !si.inService || si.dbm == Bands.NO_DBM) return -1;
+        double fspl = 32.44 + 20 * Math.log10(dm / 1000.0) + 20 * Math.log10(f);
+        double eirpRe = si.band.startsWith("n") ? 33 : 30;      // assumed tower power per reference signal element, dBm
+        double expected = eirpRe - fspl - 3;                      // minus 3 dB for the phone's antenna
+        int ex = (int) Math.round(expected - si.dbm);
+        return ex < 1 ? -1 : ex;
+    }
+
+    /** Knife-edge diffraction loss in dB when ground sticks up into the line to the tower. -1 when the line is clear or unknown. */
+    private static int hillDb(SimInfo si) {
+        int f = bandMHz(si);
+        double dm = distMetres(si.dist);
+        if (f < 0 || dm < 100 || si.los <= 0) return -1;
+        double lam = 300.0 / f;
+        double d1 = dm * (si.peakAt >= 5 && si.peakAt <= 95 ? si.peakAt / 100.0 : 0.5), d2 = dm - d1;
+        double v = si.los * Math.sqrt(2 * (d1 + d2) / (lam * d1 * d2));
+        if (v <= -0.78) return -1;
+        double j = 6.9 + 20 * Math.log10(Math.sqrt((v - 0.1) * (v - 0.1) + 1) + v - 0.1);
+        return j < 1 ? -1 : (int) Math.round(j);
+    }
+
+    /** k-factor from the weather (temperature, humidity, pressure); NaN when any is missing. */
+    private double kFactor() {
+        try {
+            if (wxTemp == null || wxHum < 0 || Float.isNaN(wxPres)) return Double.NaN;
+            double T = Double.parseDouble(wxTemp.replaceAll("[^0-9.\\-]", ""));
+            double e = wxHum / 100.0 * 6.1078 * Math.pow(10, 7.5 * T / (T + 237.3));
+            double Tk = T + 273.15, N = 77.6 / Tk * (wxPres + 4810 * e / Tk);
+            return 157.0 / (157.0 - 7.32 * Math.exp(0.005577 * N));
+        } catch (Throwable t) { return Double.NaN; }
+    }
+
+    /** Ducting is likely at night and early morning (22:00 to 08:00) when the air is humid and still, or when k is already high. */
+    private boolean ductLikely() {
+        double k = kFactor();
+        if (!Double.isNaN(k) && k > 1.5) return true;
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        boolean night = h >= 22 || h < 8;
+        return night && wxHum >= 70 && (Float.isNaN(wxWind) || wxWind < 12);
     }
 
     /** Metres from a distance label like "\u22482.0km" / "~266m" / "1.0km", or -1. */
