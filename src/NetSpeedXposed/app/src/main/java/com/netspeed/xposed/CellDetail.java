@@ -386,6 +386,17 @@ final class CellDetail {
             }
             if (w != TelephonyManager.NETWORK_TYPE_UNKNOWN && w != TelephonyManager.NETWORK_TYPE_IWLAN) t = w;
         }
+        if (t == TelephonyManager.NETWORK_TYPE_UNKNOWN && ss != null) {   // mobile data off: ask the registration record (data, then voice) which radio the SIM is on
+            for (int dom = 2; dom >= 1 && t == TelephonyManager.NETWORK_TYPE_UNKNOWN; dom--) {
+                try {
+                    Object nri = XposedHelpers.callMethod(ss, "getNetworkRegistrationInfo", dom, 1);
+                    if (nri != null) {
+                        int w = (Integer) XposedHelpers.callMethod(nri, "getAccessNetworkTechnology");
+                        if (w != TelephonyManager.NETWORK_TYPE_IWLAN) t = w;
+                    }
+                } catch (Throwable ignored) { }
+            }
+        }
         switch (t) {
             case TelephonyManager.NETWORK_TYPE_NR:
                 return "5G";

@@ -2845,7 +2845,7 @@ final class DualRow {
                 si.dist = "?".equals(d) ? null : d;
                 si.voice = Voice.label(s.sub, s.band);
                 si.data = dataSlot == s.slot;
-                si.dataOn = !si.data || s.dataOn;   // network type shows on every SIM; hidden only on the data SIM while mobile data is off
+                si.dataOn = !si.data || s.dataOn;   // the d badge goes while the data SIM's mobile data is off; the network type stays
                 si.inCall = s.inCall;
                 // circle check: on another circle's network counts as roaming even when the operator doesn't say so
                 String rc = Circles.roamCircle(s.simNumeric, s.netNumeric);

@@ -3198,8 +3198,8 @@ final class ReadableBar extends View {
     /** Natural width of a SIM box's first line (network, bars, voice, mode), same sums as proSim. */
     private float line1W(SimInfo si) {
         boolean live = si.inService;
-        String rat = si.dataOn && live && si.rat != null && !si.rat.isEmpty() ? si.rat : si.dataOn && live ? "\u2014" : null;
-        return (si.data ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0)
+        String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : live ? "\u2014" : null;
+        return (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0)
                 + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
     }
 
@@ -3789,7 +3789,7 @@ final class ReadableBar extends View {
     private float simW(SimInfo si) {
         boolean live = si.inService;
         String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : "—";
-        float wa = (si.data ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0)
+        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0)
                 + 0 + 10 + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
         String dbm = live && si.dbm != Bands.NO_DBM ? minus(String.valueOf(si.dbm)) : null;
         String snr = live && !Float.isNaN(si.snr) ? minus(String.valueOf(Math.round(si.snr))) : null;
@@ -3832,19 +3832,19 @@ final class ReadableBar extends View {
         final float k = si.data ? 1f : 0.8f;
         // network-type label (5G/4G) only on the SIM actually carrying data (2026-11-14 per request) -
         // showing it on the other SIM too read as if that one were on 5G/4G data as well.
-        final String rat = si.dataOn && live && si.rat != null && !si.rat.isEmpty() ? si.rat
-                : si.dataOn && live ? "—" : null;
+        final String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat   // network type stays when data is off; only the d badge goes
+                : live ? "—" : null;
         final String vo = si.voice;
         final float barsW = BARS_W;
         // four lines in the box: link / signal / cell / data today (data SIM only)
         final float yL1 = y(P1A) - 4, yL2 = y(P1B) - 13, yL3 = y(P2) - 18, yL4 = y(P2) + 4;
         final String mode = modeText(si), pingT = null;   // ping now sits on the detail line, after the time on tower
-        float wa = (si.data ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0)
+        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0)
                 + barsW + (vo != null ? 8 + voW(vo) : 0) + modePingW(si);
         // line 1: network, bars, live arrows, voice, and for the data SIM "SA · 28ms"
         fitK(c, x, yL1, wa, Math.min(cw, l1Cap - x), S1, () -> {
             float e = 0;
-            if (si.data) {
+            if (si.data && si.dataOn) {   // no d badge while this SIM's mobile data is off
                 // one narrow column: ▲ upload on top, ▼ download below; faint while idle
                 e = dBox(c, e, 0);
                 arrows(c, e, 0, dataOut, dataIn);
