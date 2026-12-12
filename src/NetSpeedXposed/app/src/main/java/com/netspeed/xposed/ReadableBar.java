@@ -2381,7 +2381,9 @@ final class ReadableBar extends View {
                                     sw = swX;
                                     solX = sxNew;
                                     stripC0 = camRx;
-                                    stripC1 = sxNew - 12;
+                                    // the carried-on end of the strip text stops short of the SIM boxes (it used to run onto SIM 1's "d" badge)
+                                    stripC1 = Math.min(sxNew - 12, Float.isNaN(simLeft) ? Float.MAX_VALUE : simLeft - 6);
+                                    if (stripC1 - stripC0 < 30) stripC1 = stripC0;   // no room after the hole: the strip text just ends with "…" before it
                                 }
                             }
                         } catch (Throwable ignored) { }
