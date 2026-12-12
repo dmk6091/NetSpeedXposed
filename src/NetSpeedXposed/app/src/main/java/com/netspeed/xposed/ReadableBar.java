@@ -4524,7 +4524,9 @@ final class ReadableBar extends View {
                 });
             }
             if (under) c.restore();
-            slots.add(new float[]{lcy, x + Math.min(merged ? wx : w, mcw)});
+            // the row's real end includes the extras drawn after the main text (rotating TX / rain / angle readout), else the neighbour hint lands on them
+            final float endW = wx > 0 ? (merged ? wx : mainW + 10 + wx) : Math.min(w, mcw);
+            slots.add(new float[]{lcy, x + Math.min(endW, cw)});
             cy += 22f;
         }
         if (first) drawPlace(c, si, x, cw, cy);   // no other lines at all: still show the place name
