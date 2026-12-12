@@ -3828,6 +3828,7 @@ final class ReadableBar extends View {
         final boolean live = si.inService;
         slots.clear();
         nameYs.clear();
+        nbrY = -1f;
         final float k = si.data ? 1f : 0.8f;
         // network-type label (5G/4G) only on the SIM actually carrying data (2026-11-14 per request) -
         // showing it on the other SIM too read as if that one were on 5G/4G data as well.
@@ -3967,6 +3968,7 @@ final class ReadableBar extends View {
         boolean rot;    // the rotating radio line: never widens the box
         boolean mg;     // part of the age / tower changes / ping line: the one that may sit beside a short place name
         boolean extra;  // extra info after a line: drawn with its own room, never widens the box or squeezes the main text
+        boolean nbr;    // empty marker line: the strongest neighbour tower gets this row of its own (tower column)
         DSeg(String t, float sz, Typeface f, int col) { this.t = t; this.sz = sz; this.f = f; this.col = col; }
         SimInfo mtn;    // set: draws the boxed mountain with the tower ground height of this SIM
         DSeg chip() { chip = true; return this; }
@@ -4067,6 +4069,13 @@ final class ReadableBar extends View {
             d.add(ms);
         }
         if (!tl.isEmpty()) L.add(tl);
+        if (tower && si.inService && si.nbr != null && Cfg.b(Cfg.TC_NB, Cfg.D_TC_NB)) {   // the neighbour tower: a row of its own, so it never lands on other text
+            DSeg nb = new DSeg("", 16, semi, g);
+            nb.nbr = true;
+            java.util.List<DSeg> nl = new java.util.ArrayList<>();
+            nl.add(nb);
+            L.add(nl);
+        }
         return L;
     }
 
@@ -4389,6 +4398,11 @@ final class ReadableBar extends View {
         for (int i = 0; i < 3; i++) {
             if (txt[i] == null) continue;
             float w = 28 + tw(txt[i], 19, bold);
+            if (i == 2 && nbrY >= 0) {   // its own row
+                tcIcon(c, i, xr - w, nbrY, col[i]);
+                textB(c, txt[i], xr - w + 28, nbrY, 22, 19, bold, col[i]);
+                continue;
+            }
             boolean placed = false;
             for (int j = from; j < slots.size(); j++) {
                 float[] sl = slots.get(j);
@@ -4487,6 +4501,7 @@ final class ReadableBar extends View {
             }
             if (ln.isEmpty()) continue;
             final float lcy = cy;
+            if (ln.size() == 1 && ln.get(0).nbr) { nbrY = lcy; cy += 22f; continue; }   // the neighbour tower's own row, drawn by tcColumn
             float w = 0, wx = 0;
             for (DSeg sg : ln) { if (sg.extra) wx += dsW(sg); else w += dsW(sg) + (sg.chip ? 5 : 0); }
             if (merged && wx == 0) {   // nothing but the main part: it all goes beside the name and this row is dropped
@@ -5351,6 +5366,7 @@ final class ReadableBar extends View {
     boolean tower = false;        // Tower column layout: stretched, tinted boxes with tower details on the right
     private float l1Cap = 1e9f;                                   // right limit for a box's first line (the screen's top corner)
     private final java.util.ArrayList<Float> nameYs = new java.util.ArrayList<>();   // line centres the place name was drawn on
+    private float nbrY = -1f;   // line centre of the neighbour tower's own row in the box being drawn, -1 none
     private final java.util.ArrayList<float[]> slots = new java.util.ArrayList<>();   // {line centre, right end of its text} of the box being drawn
     boolean stretch = false;      // folded, and the SIM boxes also take the width the column used to have
     private boolean colOn() { return graphsOn() && !fold; }
