@@ -184,6 +184,8 @@ final class CellDetail {
     private static void bestNeighbour(Bands.Sim sim, SubscriptionInfo si, List<CellInfo> cells) {
         sim.nbr = null;
         sim.nbrDbm = Integer.MIN_VALUE;
+        sim.nbr2 = null;
+        sim.nbr2Dbm = Integer.MIN_VALUE;
         if (cells == null) return;
         for (CellInfo ci : cells) {
             if (ci.isRegistered()) continue;
@@ -207,9 +209,14 @@ final class CellDetail {
             if (!ok(dbm) || dbm >= 0 || dbm < -140) continue;
             if (mcc != null && mnc != null && si.getMccString() != null && si.getMncString() != null
                     && !(mcc.equals(si.getMccString()) && mnc.equals(si.getMncString()))) continue;   // another operator's tower
+            String lab = (band > 0 ? (nr ? "n" : "B") + band : "?") + " \u2212" + Math.abs(dbm);
             if (dbm > sim.nbrDbm) {
+                if (sim.nbr != null && !sim.nbr.equals(lab)) { sim.nbr2 = sim.nbr; sim.nbr2Dbm = sim.nbrDbm; }   // the old best becomes the second
                 sim.nbrDbm = dbm;
-                sim.nbr = (band > 0 ? (nr ? "n" : "B") + band : "?") + " \u2212" + Math.abs(dbm);
+                sim.nbr = lab;
+            } else if (dbm > sim.nbr2Dbm && !lab.equals(sim.nbr)) {
+                sim.nbr2Dbm = dbm;
+                sim.nbr2 = lab;
             }
         }
     }

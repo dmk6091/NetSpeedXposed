@@ -66,6 +66,10 @@ final class ReadableBar extends View {
         int bw = -1;                          // channel width in MHz, -1 unknown
         String nbr;                           // strongest neighbour: "B3 \u221296", null none
         int nbrDbm = Integer.MIN_VALUE;
+        String nbr2;                          // second-strongest other tower, null none
+        int nbr2Dbm = Integer.MIN_VALUE;
+        boolean noisy;                        // weak and noisy (SINR low, with hysteresis): red N! box on the signal line
+        long lost5gAt;                        // when this SIM dropped from 5G to 4G, 0 never
         long dataToday = -1;                  // bytes on this SIM since midnight
         String bearing;                       // "↗NE" from you to the tower, null unknown
         String dirArrow;                      // same arrow for the Tower column cell line; dirRough = rough tower position
@@ -3386,7 +3390,7 @@ final class ReadableBar extends View {
         return (dbm != null ? tw(dbm, 28, bold) + 4 + tw("↑", 24, bold) : 0)
                 + (snr != null ? 14 + tw("/", 22, semi) + 6 + tw(snr, 28, bold) + (hideSnrWord(si) ? 0 : 4 + tw("good", 15, semi)) : 0)
                 + (dbm != null ? 12 + tw(trendLabel(si), 19, bold) : 0)
-                + (locked(si) ? LOCK_W : 0) + (si.newCell ? 32 : 0);
+                + (locked(si) ? LOCK_W : 0) + (si.newCell ? 32 : 0) + (si.noisy ? 32 : 0);
     }
 
     /** Q goes after the signal numbers (beside the Δ) when it fits at natural size; otherwise it stays in the bottom row. */
@@ -3546,6 +3550,10 @@ final class ReadableBar extends View {
             if (si.dirArrow != null) k.append(";dir=").append(si.dirArrow).append(si.dirRough ? "~" : "");
             if (si.bw > 0) k.append(";bw=").append(si.bw);
             if (si.nbr != null) k.append(";nbr=").append(si.nbr);
+            if (si.nbr2 != null) k.append(";nbr2=").append(si.nbr2);
+            k.append(";noisy=").append(si.noisy ? 1 : 0);
+            { int cm = ceilMbps(si); if (cm > 0) k.append(";ceil=").append(cm); }
+            if (si.lost5gAt > 0 && System.currentTimeMillis() - si.lost5gAt < 60_000L) k.append(";lost5g=1");
             if (si.los >= 0) k.append(";los=").append(si.los);
             if (si.angle != Integer.MIN_VALUE) k.append(";angle=").append(si.angle);
             if (si.clearPct >= 0) k.append(";clear=").append(si.clearPct);
@@ -3795,7 +3803,7 @@ final class ReadableBar extends View {
         String snr = live && !Float.isNaN(si.snr) ? minus(String.valueOf(Math.round(si.snr))) : null;
         float wb = (dbm != null ? tw(dbm, 28, bold) + 4 + tw("↑", 24, bold) : 0)
                 + (snr != null ? 14 + tw("/", 22, semi) + 6 + tw(snr, 28, bold) + (hideSnrWord(si) ? 0 : 4 + tw("good", 15, semi)) : 0)
-                + (locked(si) ? LOCK_W : 0) + (si.newCell ? 32 : 0);
+                + (locked(si) ? LOCK_W : 0) + (si.newCell ? 32 : 0) + (si.noisy ? 32 : 0);
         String band = si.band != null ? si.band : "?";
         float w2 = tw(band, 26, semi) + (si.dist != null ? 10 + tw(si.dist, 26, semi) : 0)
                 + (si.cells > 0 ? 12 + DISH_W + 4 + tw(String.valueOf(si.cells), 24, bold) : 0);
@@ -3885,7 +3893,7 @@ final class ReadableBar extends View {
             float wb = (dbm != null ? tw(dbm, 28, bold) + 4 + tw("↑", 24, bold) : 0)
                     + (snr != null ? 14 + tw("/", 22, semi) + 6 + tw(snr, 28, bold) + (hideSnrWord(si) ? 0 : 4 + tw("good", 15, semi)) : 0)
                     + (dbm != null ? 12 + tw(trendLabel(si), 19, bold) : 0)
-                    + (locked(si) ? LOCK_W : 0) + (si.newCell ? 32 : 0);
+                    + (locked(si) ? LOCK_W : 0) + (si.newCell ? 32 : 0) + (si.noisy ? 32 : 0);
             final boolean qOn = qUp(si, cw);
             final int qUpV = qOn ? quality(si) : -1;
             if (qOn) wb += 12 + qBoxW(qUpV);
@@ -3923,10 +3931,18 @@ final class ReadableBar extends View {
                     c.drawRoundRect(rf, 5, 5, gp);
                     textB(c, "N", e + 21 - tw("N", 16, bold) / 2f, 0, 16, 16, bold, 0xFFFFFFFF);
                 }
+                if (si.noisy) {   // weak and noisy: small red box with N!
+                    float nx = e + (si.newCell ? 34 : 0) + 10;
+                    gp.setStyle(Paint.Style.FILL);
+                    gp.setColor(0xFFE53935);
+                    rf.set(nx, -11, nx + 28, 11);
+                    c.drawRoundRect(rf, 5, 5, gp);
+                    textB(c, "N!", nx + 14 - tw("N!", 16, bold) / 2f, 0, 16, 16, bold, 0xFFFFFFFF);
+                }
                 if (qOn) {   // Q after the signal numbers: boxed Q and percent, same look as in the bottom row
                     final int qcu = qUpV >= 70 ? green() : qUpV >= 45 ? yellow() : qUpV >= 25 ? orange() : red();
                     final int dimu = fade(grey(), 0.85f);
-                    float qx = e + (si.newCell ? 34 : 0) + 12;
+                    float qx = e + (si.newCell ? 34 : 0) + (si.noisy ? 32 : 0) + 12;
                     gp.setStyle(Paint.Style.STROKE);
                     gp.setStrokeWidth(2f);
                     gp.setColor(dimu);
@@ -3993,7 +4009,7 @@ final class ReadableBar extends View {
     private java.util.List<java.util.List<DSeg>> detailLines(SimInfo si) {
         java.util.List<java.util.List<DSeg>> L = new java.util.ArrayList<>();
         int g = grey();
-        try { histTick(si); } catch (Throwable ignored) { }
+        try { histLoad(getContext()); histTick(si); } catch (Throwable ignored) { }
         try { TowerLog.tick(getContext(), si.slot, si.area, si.band, si.dbm, si.dist, si.inService); } catch (Throwable ignored) { }
         // PCI, ARFCN, RSRQ and TAC dropped (2026-11-14: cluttered, hardly visible). CQI kept.
         // The place name moved out of this list into drawPlace() so it can wrap to two lines.
@@ -4094,7 +4110,66 @@ final class ReadableBar extends View {
         int[] h = HIST[si.slot & 3];
         int day = (int) (System.currentTimeMillis() / 86400_000L);
         if (h[0] != day) { h[0] = day; h[1] = si.dbm; h[2] = si.dbm; }
+        int b0 = h[1], w0 = h[2];
         h[1] = Math.max(h[1], si.dbm); h[2] = Math.min(h[2], si.dbm);
+        if (h[1] != b0 || h[2] != w0 || h[0] != day) histSave();
+    }
+
+    private static Context histCtx;
+    private static boolean histLoaded;
+    /** Best / worst signal of the day survives a System UI restart: saved when it changes, read back once. */
+    private static void histLoad(Context cx) {
+        if (histLoaded || cx == null) return;
+        histLoaded = true;
+        histCtx = cx.getApplicationContext() != null ? cx.getApplicationContext() : cx;
+        try {
+            String v = histCtx.getSharedPreferences("sig_hist", 0).getString("h", null);
+            if (v == null) return;
+            int today = (int) (System.currentTimeMillis() / 86400_000L);
+            String[] rows = v.split(";");
+            for (int i = 0; i < rows.length && i < 4; i++) {
+                String[] p = rows[i].split(",");
+                if (p.length < 3) continue;
+                int day = Integer.parseInt(p[0]);
+                if (day != today) continue;
+                HIST[i][0] = day; HIST[i][1] = Integer.parseInt(p[1]); HIST[i][2] = Integer.parseInt(p[2]);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static void histSave() {
+        if (histCtx == null) return;
+        try {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 4; i++) { if (i > 0) b.append(';'); b.append(HIST[i][0]).append(',').append(HIST[i][1]).append(',').append(HIST[i][2]); }
+            histCtx.getSharedPreferences("sig_hist", 0).edit().putString("h", b.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    /** Rough best-case download in Mbps from channel width, carriers, SINR and duplex, assuming two streams. An estimate, not a measurement. -1 when unknown. */
+    private static int ceilMbps(SimInfo si) {
+        if (!si.inService || si.band == null || Float.isNaN(si.snr)) return -1;
+        String[] parts = si.band.split("\\+");
+        String b0 = parts[0].trim();
+        boolean nr = b0.startsWith("n");
+        int carriers = 1;
+        if (parts.length > 1) { try { carriers = 1 + Integer.parseInt(parts[1].trim()); } catch (Throwable t) { carriers = parts.length; } }
+        int bw = si.bw;
+        if (bw <= 0) {
+            switch (b0) {
+                case "n78": bw = 100; break;
+                case "n28": case "B28": case "B1": case "B5": case "B8": bw = 10; break;
+                case "B40": case "B3": case "B41": bw = 20; break;
+                default: return -1;
+            }
+        }
+        double snr = Math.max(-5, Math.min(30, si.snr));
+        double eff = Math.min(7.4, 0.6 * Math.log(1 + Math.pow(10, snr / 10)) / Math.log(2));
+        boolean tdd = b0.equals("n78") || b0.equals("n77") || b0.equals("n41") || b0.equals("B40") || b0.equals("B41") || b0.equals("B38") || b0.equals("B39");
+        double dl = tdd ? (nr ? 0.74 : 0.6) : 1.0;
+        double mbps = bw * carriers * eff * 2 * dl * 0.75;
+        int r = (int) (Math.round(mbps / 5.0) * 5);
+        return r < 5 ? -1 : r;
     }
 
     private java.util.List<DSeg> radioFrame(SimInfo si) {
@@ -4129,6 +4204,26 @@ final class ReadableBar extends View {
                 }
             }
         } catch (Throwable ignored) { }
+        try {   // best-case speed for this channel: an estimate, labelled as one
+            int mb = ceilMbps(si);
+            if (mb > 0) {
+                java.util.List<DSeg> f = new java.util.ArrayList<>();
+                f.add(new DSeg("\u2264", 16, semi, g)); f.add(new DSeg(mb + " Mbps", 20, bold, blue())); f.add(new DSeg(" est.", 16, semi, g));
+                fr.add(f);
+            }
+        } catch (Throwable ignored) { }
+        if (si.nbr != null && si.nbr2 != null) {   // the two strongest other towers
+            java.util.List<DSeg> f = new java.util.ArrayList<>();
+            f.add(new DSeg(si.nbr, 19, bold, si.dbm != Bands.NO_DBM && si.nbrDbm > si.dbm ? green() : orange()));
+            f.add(new DSeg(" \u00b7 ", 16, semi, g));
+            f.add(new DSeg(si.nbr2, 19, bold, si.dbm != Bands.NO_DBM && si.nbr2Dbm > si.dbm ? green() : orange()));
+            fr.add(f);
+        }
+        if (si.lost5gAt > 0 && System.currentTimeMillis() - si.lost5gAt < 60_000L) {   // dropped from 5G to 4G a moment ago
+            java.util.List<DSeg> f = new java.util.ArrayList<>();
+            f.add(new DSeg("\u2193 5G lost", 20, bold, orange()));
+            fr.add(f);
+        }
         if (si.clearPct >= 0) {
             int pc = si.clearPct >= 80 ? green() : si.clearPct >= 60 ? yellow() : orange();
             java.util.List<DSeg> f = new java.util.ArrayList<>();

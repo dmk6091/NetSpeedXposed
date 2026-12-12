@@ -54,6 +54,8 @@ final class Bands {
         int bwMhz = -1;                       // serving channel width in MHz, -1 unknown
         String nbr;                           // strongest other tower this SIM hears: "B3 \u221296", null none
         int nbrDbm = Integer.MIN_VALUE;
+        String nbr2;                          // second-strongest other tower, null none
+        int nbr2Dbm = Integer.MIN_VALUE;
         String site, mccMnc, operator;
         long dataToday = -1;
         boolean inCall = false;

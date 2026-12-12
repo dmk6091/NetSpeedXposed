@@ -73,6 +73,8 @@ final class DualRow {
      */
 
     /** Status icons whose slot name contains one of these stay on row 1 (right). */
+    private static final boolean[] NOISY = new boolean[4], WAS5G = new boolean[4];
+    private static final long[] LOST5G = new long[4];
     static final String[] ROW1_SLOT_KEYWORDS = {"volte", "vonr", "vowifi", "ims", "mobile"};
 
     /** Show CPU temperature / battery temperature / weather on row 1. */
@@ -2827,6 +2829,8 @@ final class DualRow {
                 si.bw = s.bwMhz;
                 si.nbr = s.nbr;
                 si.nbrDbm = s.nbrDbm;
+                si.nbr2 = s.nbr2;
+                si.nbr2Dbm = s.nbr2Dbm;
                 Integer th = TowerElev.DELTA.get(s.slot);
                 si.towerH = th == null ? null : (th >= 0 ? "+" : "\u2212") + Math.abs(th) + " m";
                 Integer lr = TowerElev.LOS.get(s.slot);
@@ -2879,6 +2883,16 @@ final class DualRow {
                 si.hoToday = ReadableBar.handoversFor(s.slot);
                 try { cellTimeAndTrend(si, s); } catch (Throwable ignored) { }
                 si.snr = s.snr;
+                {   // weak and noisy: on below 3 dB, off only above 5 dB, so the red N! box does not flicker; and a minute-long note when 5G is lost
+                    int sl = s.slot & 3;
+                    if (s.inService && !Float.isNaN(s.snr)) { if (s.snr < 3f) NOISY[sl] = true; else if (s.snr > 5f) NOISY[sl] = false; }
+                    else NOISY[sl] = false;
+                    si.noisy = NOISY[sl];
+                    boolean is5 = s.net != null && s.net.startsWith("5G"), is4 = s.net != null && s.net.startsWith("4G");
+                    if (WAS5G[sl] && is4 && s.inService) { LOST5G[sl] = System.currentTimeMillis(); WAS5G[sl] = false; }
+                    if (is5) WAS5G[sl] = true;
+                    si.lost5gAt = LOST5G[sl];
+                }
                 si.eco = si.data && SysState.nsEco != 0 && System.currentTimeMillis() - SysState.nsAt < 150_000L;
                 out.add(si);
             }
