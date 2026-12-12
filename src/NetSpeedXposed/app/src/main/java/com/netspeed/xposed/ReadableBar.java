@@ -4109,10 +4109,11 @@ final class ReadableBar extends View {
         if (si.dbm == Bands.NO_DBM || si.dbm > -30 || si.dbm < -160 || !si.inService) return;
         int[] h = HIST[si.slot & 3];
         int day = (int) (System.currentTimeMillis() / 86400_000L);
-        if (h[0] != day) { h[0] = day; h[1] = si.dbm; h[2] = si.dbm; }
+        boolean fresh = false;
+        if (h[0] != day) { h[0] = day; h[1] = si.dbm; h[2] = si.dbm; fresh = true; }
         int b0 = h[1], w0 = h[2];
         h[1] = Math.max(h[1], si.dbm); h[2] = Math.min(h[2], si.dbm);
-        if (h[1] != b0 || h[2] != w0 || h[0] != day) histSave();
+        if (fresh || h[1] != b0 || h[2] != w0) histSave();
     }
 
     private static Context histCtx;
