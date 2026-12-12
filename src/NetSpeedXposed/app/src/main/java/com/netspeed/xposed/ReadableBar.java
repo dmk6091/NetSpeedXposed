@@ -3203,7 +3203,7 @@ final class ReadableBar extends View {
     private float line1W(SimInfo si) {
         boolean live = si.inService;
         String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : live ? "\u2014" : null;
-        return (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0)
+        return (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + (lostState(si) > 0 ? 66 : 0)
                 + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
     }
 
@@ -3553,7 +3553,7 @@ final class ReadableBar extends View {
             if (si.nbr2 != null) k.append(";nbr2=").append(si.nbr2);
             k.append(";noisy=").append(si.noisy ? 1 : 0);
             { int cm = ceilMbps(si); if (cm > 0) k.append(";ceil=").append(cm); }
-            if (si.lost5gAt > 0 && System.currentTimeMillis() - si.lost5gAt < 60_000L) k.append(";lost5g=1");
+            { int ls = lostState(si); if (ls > 0) k.append(";lost5g=").append(ls); }
             if (si.los >= 0) k.append(";los=").append(si.los);
             if (si.angle != Integer.MIN_VALUE) k.append(";angle=").append(si.angle);
             if (si.clearPct >= 0) k.append(";clear=").append(si.clearPct);
@@ -3797,7 +3797,7 @@ final class ReadableBar extends View {
     private float simW(SimInfo si) {
         boolean live = si.inService;
         String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : "—";
-        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0)
+        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0) + (lostState(si) > 0 ? 66 : 0)
                 + 0 + 10 + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
         String dbm = live && si.dbm != Bands.NO_DBM ? minus(String.valueOf(si.dbm)) : null;
         String snr = live && !Float.isNaN(si.snr) ? minus(String.valueOf(Math.round(si.snr))) : null;
@@ -3847,7 +3847,7 @@ final class ReadableBar extends View {
         // four lines in the box: link / signal / cell / data today (data SIM only)
         final float yL1 = y(P1A) - 4, yL2 = y(P1B) - 13, yL3 = y(P2) - 18, yL4 = y(P2) + 4;
         final String mode = modeText(si), pingT = null;   // ping now sits on the detail line, after the time on tower
-        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0)
+        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + (lostState(si) > 0 ? 66 : 0)
                 + barsW + (vo != null ? 8 + voW(vo) : 0) + modePingW(si);
         // line 1: network, bars, live arrows, voice, and for the data SIM "SA · 28ms"
         fitK(c, x, yL1, wa, Math.min(cw, l1Cap - x), S1, () -> {
@@ -3859,6 +3859,7 @@ final class ReadableBar extends View {
                 e += ARROW_W + 4;
             }
             if (rat != null) { e = drawRat(c, rat, e, fade(color, k)); e += 2; }
+            { int ls = lostState(si); if (ls > 0) { e += 6; lostBadge(c, e, ls); e += 60; } }   // filled 5G x box after a drop from 5G
             if (si.eco) e = textB(c, "E", e + 6, 0, 34, 22, bold, green());
             boolean has = live && si.dbm != Bands.NO_DBM;
             int lvl = !has ? 0 : si.dbm >= -90 ? 4 : si.dbm >= -100 ? 3 : si.dbm >= -110 ? 2 : si.dbm >= -120 ? 1 : 0;
@@ -4108,12 +4109,43 @@ final class ReadableBar extends View {
     private static void histTick(SimInfo si) {
         if (si.dbm == Bands.NO_DBM || si.dbm > -30 || si.dbm < -160 || !si.inService) return;
         int[] h = HIST[si.slot & 3];
-        int day = (int) (System.currentTimeMillis() / 86400_000L);
+        int day = histDay();
         boolean fresh = false;
         if (h[0] != day) { h[0] = day; h[1] = si.dbm; h[2] = si.dbm; fresh = true; }
         int b0 = h[1], w0 = h[2];
         h[1] = Math.max(h[1], si.dbm); h[2] = Math.min(h[2], si.dbm);
         if (fresh || h[1] != b0 || h[2] != w0) histSave();
+    }
+
+    /** The day number in local time, so best/worst start again at local midnight. */
+    private static int histDay() {
+        long now = System.currentTimeMillis();
+        return (int) ((now + java.util.TimeZone.getDefault().getOffset(now)) / 86400_000L);
+    }
+
+    /** 0 none, 1 red (under 20 s since 5G was lost), 2 orange (under 2 min), 3 grey (under 10 min). */
+    private static int lostState(SimInfo si) {
+        if (si.lost5gAt <= 0) return 0;
+        long a = System.currentTimeMillis() - si.lost5gAt;
+        return a < 20_000L ? 1 : a < 120_000L ? 2 : a < 600_000L ? 3 : 0;
+    }
+
+    /** Filled box "5G" with a cross, coloured by how long ago 5G was lost. Centred on y = 0. */
+    private void lostBadge(Canvas c, float x, int state) {
+        int fill = state == 1 ? 0xFFE53935 : state == 2 ? 0xFFFF9800 : 0xFF707070;
+        int ink = state == 2 ? 0xFF1E1400 : 0xFFFFFFFF;
+        gp.setStyle(Paint.Style.FILL);
+        gp.setColor(fill);
+        rf.set(x, -13, x + 56, 13);
+        c.drawRoundRect(rf, 7, 7, gp);
+        textB(c, "5G", x + 6, 0, 18, 18, bold, ink);
+        float cx = x + 42, cy = 0, r = 5.5f;
+        gp.setStyle(Paint.Style.STROKE);
+        gp.setStrokeWidth(3f);
+        gp.setColor(ink);
+        c.drawLine(cx - r, cy - r, cx + r, cy + r, gp);
+        c.drawLine(cx - r, cy + r, cx + r, cy - r, gp);
+        gp.setStyle(Paint.Style.FILL);
     }
 
     private static Context histCtx;
@@ -4126,7 +4158,7 @@ final class ReadableBar extends View {
         try {
             String v = histCtx.getSharedPreferences("sig_hist", 0).getString("h", null);
             if (v == null) return;
-            int today = (int) (System.currentTimeMillis() / 86400_000L);
+            int today = histDay();
             String[] rows = v.split(";");
             for (int i = 0; i < rows.length && i < 4; i++) {
                 String[] p = rows[i].split(",");
@@ -4218,11 +4250,6 @@ final class ReadableBar extends View {
             f.add(new DSeg(si.nbr, 19, bold, si.dbm != Bands.NO_DBM && si.nbrDbm > si.dbm ? green() : orange()));
             f.add(new DSeg(" \u00b7 ", 16, semi, g));
             f.add(new DSeg(si.nbr2, 19, bold, si.dbm != Bands.NO_DBM && si.nbr2Dbm > si.dbm ? green() : orange()));
-            fr.add(f);
-        }
-        if (si.lost5gAt > 0 && System.currentTimeMillis() - si.lost5gAt < 60_000L) {   // dropped from 5G to 4G a moment ago
-            java.util.List<DSeg> f = new java.util.ArrayList<>();
-            f.add(new DSeg("\u2193 5G lost", 20, bold, orange()));
             fr.add(f);
         }
         if (si.clearPct >= 0) {

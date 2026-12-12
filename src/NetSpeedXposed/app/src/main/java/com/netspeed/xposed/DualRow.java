@@ -2890,7 +2890,7 @@ final class DualRow {
                     si.noisy = NOISY[sl];
                     boolean is5 = s.net != null && s.net.startsWith("5G"), is4 = s.net != null && s.net.startsWith("4G");
                     if (WAS5G[sl] && is4 && s.inService) { LOST5G[sl] = System.currentTimeMillis(); WAS5G[sl] = false; }
-                    if (is5) WAS5G[sl] = true;
+                    if (is5) { WAS5G[sl] = true; LOST5G[sl] = 0; }   // 5G is back: the 5G x box goes
                     si.lost5gAt = LOST5G[sl];
                 }
                 si.eco = si.data && SysState.nsEco != 0 && System.currentTimeMillis() - SysState.nsAt < 150_000L;
