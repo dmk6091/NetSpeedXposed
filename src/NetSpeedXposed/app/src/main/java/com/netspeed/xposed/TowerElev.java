@@ -64,7 +64,56 @@ final class TowerElev {
     /** Last outcome, shown in Live diagnostics. */
     static volatile String why = "not run yet";
 
+    private static boolean loaded;
+    private static final String CACHE = "tower_elev_cache";
+
+    private static org.json.JSONObject dump(Map<Integer, Integer> m) throws org.json.JSONException {
+        org.json.JSONObject o = new org.json.JSONObject();
+        for (Map.Entry<Integer, Integer> e : m.entrySet()) o.put(String.valueOf(e.getKey()), e.getValue().intValue());
+        return o;
+    }
+
+    private static void fill(org.json.JSONObject o, Map<Integer, Integer> m) {
+        if (o == null) return;
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) { String k = it.next(); try { m.put(Integer.parseInt(k), o.getInt(k)); } catch (Throwable ignored) { } }
+    }
+
+    /** After a restart the maps are empty until the network lookups finish (a few minutes), so the lines vanish: bring back the last result, up to 6 h old, marked as an estimate until a refresh confirms it. */
+    private static void load(Context ctx) {
+        if (loaded) return;
+        loaded = true;
+        try {
+            String js = ctx.getSharedPreferences(CACHE, 0).getString("j", null);
+            if (js == null) return;
+            org.json.JSONObject o = new org.json.JSONObject(js);
+            long at = o.optLong("at");
+            if (System.currentTimeMillis() - at > 6 * 3600_000L || System.currentTimeMillis() < at) return;
+            fill(o.optJSONObject("delta"), DELTA); fill(o.optJSONObject("los"), LOS); fill(o.optJSONObject("angle"), ANGLE);
+            fill(o.optJSONObject("clear"), CLEAR); fill(o.optJSONObject("peak"), PEAK); fill(o.optJSONObject("peakAt"), PEAK_AT);
+            fill(o.optJSONObject("mast"), MAST); fill(o.optJSONObject("hkm"), HKM);
+            if (o.has("land")) LAND = o.getString("land");
+            SHADE_DIR = o.optString("shadeDir", ""); SHADE_M = o.optInt("shadeM", 0);
+            lastKey = o.optString("key", ""); lastAt = at;
+            EST.addAll(DELTA.keySet());   // shown with "~" until the next refresh has checked the tower position
+            why = "restored from the last run";
+        } catch (Throwable ignored) { }
+    }
+
+    private static void save(Context ctx) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("at", lastAt); o.put("key", lastKey);
+            o.put("delta", dump(DELTA)); o.put("los", dump(LOS)); o.put("angle", dump(ANGLE)); o.put("clear", dump(CLEAR));
+            o.put("peak", dump(PEAK)); o.put("peakAt", dump(PEAK_AT)); o.put("mast", dump(MAST)); o.put("hkm", dump(HKM));
+            if (LAND != null) o.put("land", LAND);
+            o.put("shadeDir", SHADE_DIR); o.put("shadeM", SHADE_M);
+            ctx.getSharedPreferences(CACHE, 0).edit().putString("j", o.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
     static void refresh(Context ctx) {
+        load(ctx);
         try {
             TowerMap.Snap sn = TowerMap.SNAP;
             if (sn == null) { why = "no tower map yet"; return; }
@@ -100,6 +149,7 @@ final class TowerElev {
                 if (h > 0) { MAST.put(t.slot, h); HKM.put(t.slot, (int) Math.round((Math.sqrt(2 * REFF * h) + Math.sqrt(2 * REFF * YOU_H)) / 1000.0)); }
             }
             try { los(ts, sn.meLat, sn.meLon, me, a); } catch (Throwable t) { why += " (los failed: " + t + ")"; }
+            save(ctx);
         } catch (Throwable t) { why = "failed: " + t; }
     }
 
