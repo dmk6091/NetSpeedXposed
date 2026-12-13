@@ -3260,11 +3260,16 @@ final class ReadableBar extends View {
         if (colOn()) R1 -= GW + 8;
         float simR = simRight(R1, n);
         if (n > 0) {
-            final float pad = 7, gap = 2;
+            // outer: left of SIM1 and right of the last SIM, against the camera/screen edge - kept roomy.
+            // inner: the side of a box that faces the next box, where the thin divider line goes - much
+            // tighter (2026-12-13, was the same 7 as the outer side on every edge, which is what made the
+            // boxes look far apart even after the fill-slack fix above).
+            final float padOut = 7, padIn = 2, gap = 0;
             float[] bw = new float[n];
             float total = gap * (n - 1);
             for (int i = 0; i < n; i++) {
-                bw[i] = boxWi(sims.get(i)) + 2 * pad;
+                float lp = i == 0 ? padOut : padIn, rp = i == n - 1 ? padOut : padIn;
+                bw[i] = boxWi(sims.get(i)) + lp + rp;
                 total += bw[i];
             }
             boolean fill = stretch && simR - (R0 - STRETCH_TOUCH) > total;
@@ -3282,19 +3287,20 @@ final class ReadableBar extends View {
             for (int i = 0; i < n; i++) {
                 SimInfo si = sims.get(i);
                 float b = bw[i] * f;
+                float lp = (i == 0 ? padOut : padIn) * f, rp = (i == n - 1 ? padOut : padIn) * f;
                 // (the thin underline that used to mark the data SIM is gone: the boxed d does that now)
                 l1Cap = tower ? cornerRightX(y(P1A) - 24 - upPx()) - 4f : 1e9f;
                 c.save();
                 c.translate(0, -upPx());
                 if (tower && Cfg.b(Cfg.TC_TINT, Cfg.D_TC_TINT)) { try { tcTint(c, si, x, b); } catch (Throwable ignored) { } }
-                try { proSim(c, si, x + pad * f, b - 2 * pad * f); } catch (Throwable ignored) { }
-                if (tower) { try { tcColumn(c, si, x + pad * f, b - 2 * pad * f); } catch (Throwable ignored) { } }
+                try { proSim(c, si, x + lp, b - lp - rp); } catch (Throwable ignored) { }
+                if (tower) { try { tcColumn(c, si, x + lp, b - lp - rp); } catch (Throwable ignored) { } }
                 c.restore();
                 colX[i] = x; colW[i] = b; colN = i + 1;
                 if (tower && i > 0) {   // a thin line between the boxes, only alongside the top row (2026-12-13)
                     c.save();
                     c.translate(0, -upPx());
-                    float lx = x - gap * f / 2f;
+                    float lx = x;
                     float ly = y(P1A) - 4;
                     gp.setStyle(Paint.Style.FILL);
                     gp.setColor(fade(grey(), 0.5f));
