@@ -73,8 +73,19 @@ final class DualRow {
      */
 
     /** Status icons whose slot name contains one of these stay on row 1 (right). */
-    private static final boolean[] NOISY = new boolean[4], WAS5G = new boolean[4];
-    private static final long[] LOST5G = new long[4];
+    private static final boolean[] NOISY = new boolean[4];
+    private static final int[] ARMED_RANK = new int[4], LOST_FROM = new int[4];
+    private static final long[] LOST_AT = new long[4], OUT_SINCE = new long[4];
+
+    /** 4=5G, 3=4G, 2=3G/H, 1=2G/E, -1 unknown or WiFi (ignored for the tier-drop tracking). */
+    private static int ratRank(String net) {
+        if (net == null) return -1;
+        if (net.startsWith("5G")) return 4;
+        if (net.startsWith("4G")) return 3;
+        if (net.startsWith("H") || net.startsWith("3G")) return 2;
+        if (net.equals("E") || net.startsWith("2G")) return 1;
+        return -1;
+    }
     static final String[] ROW1_SLOT_KEYWORDS = {"volte", "vonr", "vowifi", "ims", "mobile"};
 
     /** Show CPU temperature / battery temperature / weather on row 1. */
@@ -2888,10 +2899,23 @@ final class DualRow {
                     if (s.inService && !Float.isNaN(s.snr)) { if (s.snr < 3f) NOISY[sl] = true; else if (s.snr > 5f) NOISY[sl] = false; }
                     else NOISY[sl] = false;
                     si.noisy = NOISY[sl];
-                    boolean is5 = s.net != null && s.net.startsWith("5G"), is4 = s.net != null && s.net.startsWith("4G");
-                    if (WAS5G[sl] && is4 && s.inService) { LOST5G[sl] = System.currentTimeMillis(); WAS5G[sl] = false; }
-                    if (is5) { WAS5G[sl] = true; LOST5G[sl] = 0; }   // 5G is back: the 5G x box goes
-                    si.lost5gAt = LOST5G[sl];
+                    // a drop to a worse network type (5G->4G, 4G->3G, 3G->2G, ...), whichever tier this SIM actually has; badge clears once it climbs back to the tier it dropped from
+                    int rr = ratRank(s.net);
+                    if (s.inService && rr > 0) {
+                        if (ARMED_RANK[sl] > 0 && rr < ARMED_RANK[sl]) {
+                            LOST_AT[sl] = System.currentTimeMillis(); LOST_FROM[sl] = ARMED_RANK[sl]; ARMED_RANK[sl] = rr;
+                        } else if (LOST_FROM[sl] > 0 && rr >= LOST_FROM[sl]) {
+                            LOST_AT[sl] = 0; LOST_FROM[sl] = 0; ARMED_RANK[sl] = rr;
+                        } else {
+                            ARMED_RANK[sl] = Math.max(ARMED_RANK[sl], rr);
+                        }
+                    }
+                    si.lostAt = LOST_AT[sl];
+                    si.lostFromRank = LOST_FROM[sl];
+                    // fully out of service (no bars, no calls, no data), not just on a worse tier
+                    if (!s.inService) { if (OUT_SINCE[sl] == 0) OUT_SINCE[sl] = System.currentTimeMillis(); }
+                    else OUT_SINCE[sl] = 0;
+                    si.outSince = OUT_SINCE[sl];
                 }
                 si.eco = si.data && SysState.nsEco != 0 && System.currentTimeMillis() - SysState.nsAt < 150_000L;
                 out.add(si);

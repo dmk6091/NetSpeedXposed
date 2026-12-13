@@ -69,7 +69,9 @@ final class ReadableBar extends View {
         String nbr2;                          // second-strongest other tower, null none
         int nbr2Dbm = Integer.MIN_VALUE;
         boolean noisy;                        // weak and noisy (SINR low, with hysteresis): red N! box on the signal line
-        long lost5gAt;                        // when this SIM dropped from 5G to 4G, 0 never
+        long lostAt;                          // when this SIM dropped a network tier (5G->4G, 4G->3G, 3G->2G...), 0 never
+        int lostFromRank;                     // 4=5G, 3=4G, 2=3G, 1=2G: the tier it dropped FROM
+        long outSince;                        // when this SIM went fully out of service (continuously), 0 = in service now
         long dataToday = -1;                  // bytes on this SIM since midnight
         String bearing;                       // "↗NE" from you to the tower, null unknown
         String dirArrow;                      // same arrow for the Tower column cell line; dirRough = rough tower position
@@ -3205,7 +3207,7 @@ final class ReadableBar extends View {
     private float line1W(SimInfo si) {
         boolean live = si.inService;
         String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : live ? "\u2014" : null;
-        return (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + (lostState(si) > 0 ? 66 : 0)
+        return (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
                 + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
     }
 
@@ -3556,7 +3558,7 @@ final class ReadableBar extends View {
             k.append(";noisy=").append(si.noisy ? 1 : 0);
             { int cm = ceilMbps(si); if (cm > 0) k.append(";ceil=").append(cm); }
             { String tn = treesNote(si); if (tn != null) k.append(";trees=").append(tn); int ex = excessDb(si); if (ex > 0) k.append(";excess=").append(ex); int hl = hillDb(si); if (hl > 0) k.append(";hill=").append(hl); if (ductLikely()) k.append(";duct=1"); }
-            { int ls = lostState(si); if (ls > 0) k.append(";lost5g=").append(ls); }
+            { if (outActive(si)) k.append(";out=1"); else { int ls = lostState(si); if (ls > 0) k.append(";lost5g=").append(ls).append(";lostFrom=").append(rankLabel(si.lostFromRank)); } }
             if (si.los >= 0) k.append(";los=").append(si.los);
             if (si.angle != Integer.MIN_VALUE) k.append(";angle=").append(si.angle);
             if (si.clearPct >= 0) k.append(";clear=").append(si.clearPct);
@@ -3800,7 +3802,7 @@ final class ReadableBar extends View {
     private float simW(SimInfo si) {
         boolean live = si.inService;
         String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : "—";
-        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0) + (lostState(si) > 0 ? 66 : 0)
+        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
                 + 0 + 10 + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
         String dbm = live && si.dbm != Bands.NO_DBM ? minus(String.valueOf(si.dbm)) : null;
         String snr = live && !Float.isNaN(si.snr) ? minus(String.valueOf(Math.round(si.snr))) : null;
@@ -3850,7 +3852,7 @@ final class ReadableBar extends View {
         // four lines in the box: link / signal / cell / data today (data SIM only)
         final float yL1 = y(P1A) - 4, yL2 = y(P1B) - 13, yL3 = y(P2) - 18, yL4 = y(P2) + 4;
         final String mode = modeText(si), pingT = null;   // ping now sits on the detail line, after the time on tower
-        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + (lostState(si) > 0 ? 66 : 0)
+        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
                 + barsW + (vo != null ? 8 + voW(vo) : 0) + modePingW(si);
         // line 1: network, bars, live arrows, voice, and for the data SIM "SA · 28ms"
         fitK(c, x, yL1, wa, Math.min(cw, l1Cap - x), S1, () -> {
@@ -3862,7 +3864,10 @@ final class ReadableBar extends View {
                 e += ARROW_W + 4;
             }
             if (rat != null) { e = drawRat(c, rat, e, fade(color, k)); e += 2; }
-            { int ls = lostState(si); if (ls > 0) { e += 6; lostBadge(c, e, ls); e += 60; } }   // filled 5G x box after a drop from 5G
+            {   // a filled box: "NO SVC" while fully out of service, else "5G\u2715"/"4G\u2715"/"3G\u2715" after a drop to a worse tier
+                if (outActive(si)) { e += 6; float w = tw("NO SVC", 18, bold) + 16; outBadge(c, e, "NO SVC"); e += w + 6; }
+                else { int ls = lostState(si); if (ls > 0) { e += 6; lostBadge(c, e, ls, rankLabel(si.lostFromRank)); e += 60; } }
+            }
             if (si.eco) e = textB(c, "E", e + 6, 0, 34, 22, bold, green());
             boolean has = live && si.dbm != Bands.NO_DBM;
             int lvl = !has ? 0 : si.dbm >= -90 ? 4 : si.dbm >= -100 ? 3 : si.dbm >= -110 ? 2 : si.dbm >= -120 ? 1 : 0;
@@ -4126,22 +4131,37 @@ final class ReadableBar extends View {
         return (int) ((now + java.util.TimeZone.getDefault().getOffset(now)) / 86400_000L);
     }
 
-    /** 0 none, 1 red (under 20 s since 5G was lost), 2 orange (under 2 min), 3 grey (under 10 min). */
+    /** 0 none, 1 red (under 20 s since the drop), 2 orange (under 2 min), 3 grey (under 10 min). */
     private static int lostState(SimInfo si) {
-        if (si.lost5gAt <= 0) return 0;
-        long a = System.currentTimeMillis() - si.lost5gAt;
+        if (si.lostAt <= 0) return 0;
+        long a = System.currentTimeMillis() - si.lostAt;
         return a < 20_000L ? 1 : a < 120_000L ? 2 : a < 600_000L ? 3 : 0;
     }
 
-    /** Filled box "5G" with a cross, coloured by how long ago 5G was lost. Centred on y = 0. */
-    private void lostBadge(Canvas c, float x, int state) {
+    private static String rankLabel(int r) {
+        switch (r) { case 4: return "5G"; case 3: return "4G"; case 2: return "3G"; case 1: return "2G"; default: return ""; }
+    }
+
+    /** True once a SIM has had zero service for at least 15 s straight (a brief blip while switching towers does not count). */
+    private static boolean outActive(SimInfo si) {
+        return si.outSince > 0 && System.currentTimeMillis() - si.outSince >= 15_000L;
+    }
+
+    /** Width this SIM's "NO SVC" / tier-drop badge needs, 0 when neither is showing. Kept in step with the drawing code below so rows never overlap. */
+    private float badgeExtraW(SimInfo si) {
+        if (outActive(si)) return tw("NO SVC", 18, bold) + 16 + 6;
+        return lostState(si) > 0 ? 66 : 0;
+    }
+
+    /** Filled box with a cross, labelled with the tier it dropped from ("5G"/"4G"/"3G"), coloured by how long ago. Centred on y = 0. */
+    private void lostBadge(Canvas c, float x, int state, String label) {
         int fill = state == 1 ? 0xFFE53935 : state == 2 ? 0xFFFF9800 : 0xFF707070;
         int ink = state == 2 ? 0xFF1E1400 : 0xFFFFFFFF;
         gp.setStyle(Paint.Style.FILL);
         gp.setColor(fill);
         rf.set(x, -13, x + 56, 13);
         c.drawRoundRect(rf, 7, 7, gp);
-        textB(c, "5G", x + 6, 0, 18, 18, bold, ink);
+        textB(c, label, x + 6, 0, 18, 18, bold, ink);
         float cx = x + 42, cy = 0, r = 5.5f;
         gp.setStyle(Paint.Style.STROKE);
         gp.setStrokeWidth(3f);
@@ -4149,6 +4169,16 @@ final class ReadableBar extends View {
         c.drawLine(cx - r, cy - r, cx + r, cy + r, gp);
         c.drawLine(cx - r, cy + r, cx + r, cy - r, gp);
         gp.setStyle(Paint.Style.FILL);
+    }
+
+    /** Filled dark box for a SIM with no service at all (not just a worse tier): a plain label, no cross icon. Centred on y = 0. */
+    private void outBadge(Canvas c, float x, String label) {
+        float w = tw(label, 18, bold) + 16;
+        gp.setStyle(Paint.Style.FILL);
+        gp.setColor(0xFF2B0A0A);
+        rf.set(x, -13, x + w, 13);
+        c.drawRoundRect(rf, 7, 7, gp);
+        textB(c, label, x + 8, 0, 18, 18, bold, 0xFFFF5252);
     }
 
     private static Context histCtx;
