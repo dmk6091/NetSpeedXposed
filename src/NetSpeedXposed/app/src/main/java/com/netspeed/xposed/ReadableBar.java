@@ -3884,7 +3884,7 @@ final class ReadableBar extends View {
             }
             e += barsW;
             if (vo != null) e = voBadge(c, vo, e + 8, fade(green(), k));
-            else if (voDown > 0) { voiceDownBadge(c, e + 8, voDown); e += 8 + 56; }
+            else if (voDown > 0 && !tierBadgeActive(si)) { voiceDownBadge(c, e + 8, voDown); e += 8 + 56; }
             if (mode != null || pingT != null) {
                 e += 8;
                 // 17 -> 21 (2026-11-14): "SA" and the ping reading were hard to make out at the old size
@@ -3937,25 +3937,14 @@ final class ReadableBar extends View {
                 }
                 if (lk) lockIcon(c, e + 8, 0, teal());           // bands locked in settings
                 if (lk) e += LOCK_W;
-                if (si.newCell) {   // new tower: small blue box with an N
-                    gp.setStyle(Paint.Style.FILL);
-                    gp.setColor(0xFF2F7DE8);
-                    rf.set(e + 10, -11, e + 32, 11);
-                    c.drawRoundRect(rf, 5, 5, gp);
-                    textB(c, "N", e + 21 - tw("N", 16, bold) / 2f, 0, 16, 16, bold, 0xFFFFFFFF);
-                }
-                if (si.noisy) {   // weak and noisy: small red box with N!
-                    float nx = e + (si.newCell ? 34 : 0) + 10;
-                    gp.setStyle(Paint.Style.FILL);
-                    gp.setColor(0xFFE53935);
-                    rf.set(nx, -11, nx + 28, 11);
-                    c.drawRoundRect(rf, 5, 5, gp);
-                    textB(c, "N!", nx + 14 - tw("N!", 16, bold) / 2f, 0, 16, 16, bold, 0xFFFFFFFF);
-                }
-                if (qOn) {   // Q after the signal numbers: boxed Q and percent, same look as in the bottom row
+                // Q drawn right here, before the new-tower/noisy badges (2026-12-13): it used to come after
+                // them, so its own position shifted left or right whenever one toggled on or off. Now it
+                // always sits at the same spot relative to dBm/SNR/lock, and the badges move instead.
+                float afterQ = e;
+                if (qOn) {   // boxed Q and percent, same look as in the bottom row
                     final int qcu = qUpV >= 70 ? green() : qUpV >= 45 ? yellow() : qUpV >= 25 ? orange() : red();
                     final int dimu = fade(grey(), 0.85f);
-                    float qx = e + (si.newCell ? 34 : 0) + (si.noisy ? 32 : 0) + 12;
+                    float qx = e + 12;
                     gp.setStyle(Paint.Style.STROKE);
                     gp.setStrokeWidth(2f);
                     gp.setColor(dimu);
@@ -3964,6 +3953,24 @@ final class ReadableBar extends View {
                     gp.setStyle(Paint.Style.FILL);
                     textB(c, "Q", qx + 11 - tw("Q", 15, bold) / 2f, -0.5f, 15, 15, bold, dimu);
                     textB(c, qUpV + "%", qx + 25, 0, 20, 20, bold, qcu);
+                    afterQ = qx + qBoxW(qUpV);
+                }
+                float bx = afterQ;
+                if (si.newCell) {   // new tower: small blue box with an N
+                    gp.setStyle(Paint.Style.FILL);
+                    gp.setColor(0xFF2F7DE8);
+                    rf.set(bx + 10, -11, bx + 32, 11);
+                    c.drawRoundRect(rf, 5, 5, gp);
+                    textB(c, "N", bx + 21 - tw("N", 16, bold) / 2f, 0, 16, 16, bold, 0xFFFFFFFF);
+                    bx += 34;
+                }
+                if (si.noisy) {   // weak and noisy: small red box with N!
+                    float nx = bx + 10;
+                    gp.setStyle(Paint.Style.FILL);
+                    gp.setColor(0xFFE53935);
+                    rf.set(nx, -11, nx + 28, 11);
+                    c.drawRoundRect(rf, 5, 5, gp);
+                    textB(c, "N!", nx + 14 - tw("N!", 16, bold) / 2f, 0, 16, 16, bold, 0xFFFFFFFF);
                 }
             });
         }
@@ -4157,6 +4164,15 @@ final class ReadableBar extends View {
         return lostState(si) > 0 ? 66 : 0;
     }
 
+    /**
+     * True when the "NO SVC" or tier-drop badge is occupying this row (2026-12-13). The Vo✕ badge backs off
+     * while either is showing, so row 1 never has to carry two filled problem-badges at once; the SIM box
+     * guide's "now:" line still says when voice is also down underneath whichever badge is showing.
+     */
+    private boolean tierBadgeActive(SimInfo si) {
+        return outActive(si) || lostState(si) > 0;
+    }
+
     /** Filled box with a cross, labelled with the tier it dropped from ("5G"/"4G"/"3G"), coloured by how long ago. Centred on y = 0. */
     private void lostBadge(Canvas c, float x, int state, String label) {
         int fill = state == 1 ? 0xFFE53935 : state == 2 ? 0xFFFF9800 : 0xFF707070;
@@ -4199,7 +4215,7 @@ final class ReadableBar extends View {
     /** Width the voice slot needs: the normal Vo pill, the "down" badge, or neither. Kept in step with the draw code below. */
     private float voiceSlotW(SimInfo si) {
         if (si.voice != null) return 8 + voW(si.voice);
-        return voiceDownState(si) > 0 ? 8 + 56 : 0;
+        return voiceDownState(si) > 0 && !tierBadgeActive(si) ? 8 + 56 : 0;
     }
 
     /** Filled box with a cross, labelled "Vo", coloured by how long the SIM's voice-over-data registration has been down. Stays as long as it stays down. Centred on y = 0. */
