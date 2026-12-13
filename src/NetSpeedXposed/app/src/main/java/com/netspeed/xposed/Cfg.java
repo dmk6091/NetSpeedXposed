@@ -189,6 +189,7 @@ final class Cfg {
     static final String TC_SITE = "tc_site";   static final boolean D_TC_SITE = false;   // tower column: site and sector
     static final String TC_BW = "tc_bw";       static final boolean D_TC_BW = true;     // tower column: channel width
     static final String TC_NB = "tc_nb";       static final boolean D_TC_NB = true;     // tower column: strongest neighbour
+    static final String TC_COMPACT = "tc_compact"; static final boolean D_TC_COMPACT = false;   // band/tower and place/time side by side in one row instead of stacked (2026-12-13, unverified on screen - no device connected when built)
     static final String TC_TINT = "tc_tint";   static final boolean D_TC_TINT = true;   // tint behind each SIM box
     static final String TOWER_MAST = "tower_mast";    static final boolean D_TOWER_MAST = true;   // tower mast instead of the satellite dish before the distance to the tower
     static final String DATA_LABELS = "data_labels";   static final boolean D_DATA_LABELS = true; // "4G" / "5G" labels in the data box (off: colour only)

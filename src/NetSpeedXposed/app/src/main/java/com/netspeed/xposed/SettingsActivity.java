@@ -666,6 +666,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "Tower column: site and sector", "Tower number and the side of it you are on (Tower column layout only)", Cfg.TC_SITE, Cfg.D_TC_SITE);
         toggle(c, "Channel width", "10 / 20 / 100 MHz of the serving channel, after the cells-heard number on the band line; ~ when estimated", Cfg.TC_BW, Cfg.D_TC_BW);
         toggle(c, "Tower column: strongest neighbour", "Band and signal of the best other tower the phone hears", Cfg.TC_NB, Cfg.D_TC_NB);
+        toggle(c, "Compact SIM box (place/time beside band, not below)", "Shorter box: band/tower keeps the left half of its row, place name/time-on-tower/handovers/ping move into the right half instead of their own row below. New, off by default — not yet checked on screen.", Cfg.TC_COMPACT, Cfg.D_TC_COMPACT);
         toggle(c, "Tint behind the SIM boxes", "A faint colour behind each SIM box, from its signal quality (Tower column layout only)", Cfg.TC_TINT, Cfg.D_TC_TINT);
         toggle(c, "Tower icon", "A small cell-tower mast before the distance to the tower. Off: the satellite-dish symbol as before", Cfg.TOWER_MAST, Cfg.D_TOWER_MAST);
         choice(c, "Data used in the SIM box", Cfg.DATA_PERIOD, Cfg.D_DATA_PERIOD, new String[]{"Daily (D)", "Monthly (M)", "Both at once (D and M)", "D and M taking turns (5 s)"});

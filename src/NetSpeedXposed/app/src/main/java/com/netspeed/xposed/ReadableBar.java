@@ -3981,7 +3981,13 @@ final class ReadableBar extends View {
         float w2 = tw(band, 26, semi) + (dist != null ? 10 + tw(dist, 26, semi) : 0)
                 + (cells != null ? 12 + DISH_W + 4 + tw(cells, 24, bold) : 0)
                 + (bwText(si) != null && !bwMoved(si, cw) ? 10 + tw("\u00b7 " + bwRot(si), 18, bold) : 0);
-        fitK(c, x, yL3, w2, cw, S3, () -> {
+        // compact layout (off by default, 2026-12-13, see Cfg.TC_COMPACT): band/tower keeps only the left
+        // half of the row, and the place/time/handover/ping content that normally stacks below as its own
+        // row is drawn beside it instead, in the right half. Shipped unverified on an actual screen - no
+        // phone was connected when this was written, so it stays hidden behind the toggle until checked.
+        final boolean compact = live && Cfg.b(Cfg.TC_COMPACT, Cfg.D_TC_COMPACT);
+        final float leftW = compact ? (cw - 14) * 0.52f : cw;
+        fitK(c, x, yL3, w2, leftW, S3, () -> {
             float e = textB(c, band, 0, 0, 26, 26, semi, fade(blue(), k));
             if (dist != null) {
                 e = textB(c, dist, e + 10, 0, 26, 26, semi, fade(color, k));   // tower icon before the distance removed 2026-11-24
@@ -3993,7 +3999,19 @@ final class ReadableBar extends View {
             }
             if (bwText(si) != null && !bwMoved(si, cw)) textB(c, "\u00b7 " + bwRot(si), e + 10, 0, 26, 18, bold, fade(grey(), k));
         });
-        slots.add(new float[]{yL3, x + Math.min(w2 + 10, cw)});   // generous: the line's real end is a little past the sum of its parts
+        slots.add(new float[]{yL3, x + Math.min(w2 + 10, leftW)});   // generous: the line's real end is a little past the sum of its parts
+        if (compact) {   // place name/time-on-tower/handovers/ping, beside band/tower instead of below it
+            final java.util.List<DSeg> d2 = timeHopSegs(si);
+            if (!d2.isEmpty()) {
+                float w3 = 0;
+                for (DSeg sg : d2) w3 += dsW(sg) + (sg.chip ? 5 : 0);
+                final float rx = x + leftW + 14, rw = cw - leftW - 14;
+                if (rw > 24f) fitK(c, rx, yL3, w3, rw, S3, () -> {
+                    float e = 0;
+                    for (DSeg sg : d2) e = dsDraw(c, sg, e);
+                });
+            }
+        }
         // lines 4-7: radio details of this SIM's serving cell and tower
         if (live) simDetail(c, si, x, cw, y(P2) + 4);
     }
@@ -4026,6 +4044,29 @@ final class ReadableBar extends View {
         return x + w + 5;
     }
 
+    /**
+     * onCell / handover-count / ping / direction-arrow ("d" line): built once here so compact mode
+     * (Cfg.TC_COMPACT) can draw the same content beside line 3 instead of its own stacked row below,
+     * without duplicating the construction logic.
+     */
+    private java.util.List<DSeg> timeHopSegs(SimInfo si) {
+        int g = grey();
+        java.util.List<DSeg> d = new java.util.ArrayList<>();
+        // time on this tower, number and unit only ("45s", "3m", "1h05"); the words "on cell" stay dropped
+        if (si.onCell != null) d.add(new DSeg((d.isEmpty() ? "" : " · ") + si.onCell, 20, bold, color));
+        if (si.hoToday > 0) d.add(new DSeg((d.isEmpty() ? "" : " · ") + "×" + si.hoToday, 17, semi, g));
+        // ping (data SIM only) after the tower-switch count
+        String pg = pingText(si);
+        if (pg != null) {
+            int qc = ping < 60 ? green() : ping < 150 ? yellow() : ping < 400 ? orange() : red();
+            d.add(new DSeg((d.isEmpty() ? "" : " · ") + pg, 20, bold, qc));
+        }
+        // direction to the tower after the ping (Tower column layout): faint grey while the position is only rough
+        if (tower && si.dirArrow != null) d.add(new DSeg((d.isEmpty() ? "" : "  ") + (si.dirRough ? "~" : "") + si.dirArrow, 21, bold, si.dirRough ? fade(g, 0.8f) : yellow()));
+        for (DSeg sg : d) sg.mg = true;
+        return d;
+    }
+
     private java.util.List<java.util.List<DSeg>> detailLines(SimInfo si) {
         java.util.List<java.util.List<DSeg>> L = new java.util.ArrayList<>();
         int g = grey();
@@ -4041,20 +4082,11 @@ final class ReadableBar extends View {
         if (!b.isEmpty()) L.add(b);
         // "on cell Ns" dropped (2026-11-14 per request); the tower distance already has its one spot
         // on line 3, next to the band, now with a \uD83D\uDCE1 symbol - not repeated here too.
-        java.util.List<DSeg> d = new java.util.ArrayList<>();
-        // time on this tower, number and unit only ("45s", "3m", "1h05"); the words "on cell" stay dropped
-        if (si.onCell != null) d.add(new DSeg((d.isEmpty() ? "" : " \u00b7 ") + si.onCell, 20, bold, color));
-        if (si.hoToday > 0) d.add(new DSeg((d.isEmpty() ? "" : " \u00b7 ") + "\u00d7" + si.hoToday, 17, semi, g));
-        // ping (data SIM only) after the tower-switch count
-        String pg = pingText(si);
-        if (pg != null) {
-            int qc = ping < 60 ? green() : ping < 150 ? yellow() : ping < 400 ? orange() : red();
-            d.add(new DSeg((d.isEmpty() ? "" : " \u00b7 ") + pg, 20, bold, qc));
-        }
-        // direction to the tower after the ping (Tower column layout): faint grey while the position is only rough
-        if (tower && si.dirArrow != null) d.add(new DSeg((d.isEmpty() ? "" : "  ") + (si.dirRough ? "~" : "") + si.dirArrow, 21, bold, si.dirRough ? fade(g, 0.8f) : yellow()));
-        for (DSeg sg : d) sg.mg = true;
-        if (!d.isEmpty()) L.add(d);
+        // place/time/handover/ping ("d" line): shared with the compact layout's line-3 right column
+        // (Cfg.TC_COMPACT) via timeHopSegs(), so it is only skipped here, not rebuilt differently there.
+        java.util.List<DSeg> d = timeHopSegs(si);
+        final boolean compactDL = Cfg.b(Cfg.TC_COMPACT, Cfg.D_TC_COMPACT);
+        if (!d.isEmpty() && !compactDL) L.add(d);
         // tower line: height against you and line of sight, "\u25b2 +12m \u00b7 LOS clear" / "\u25bc \u22123m \u00b7 rise 8m"
         java.util.List<DSeg> tl = new java.util.ArrayList<>();
         final boolean est = si.towerEst;
@@ -4068,6 +4100,10 @@ final class ReadableBar extends View {
             boolean clr = si.los <= 2;
             tl.add(new DSeg((tl.isEmpty() ? (est ? "~" : "") : " \u00b7 ") + (clr ? "LOS clear" : "rise " + si.los + "m"), 22, bold, clr ? losGreen(est) : orange()));
         }
+        // in compact mode the place/time/ho/ping line isn't stacked below any more (it moved beside line 3,
+        // see the line-3 draw code), so the path-clearance tag and the boxed tower-height icon - which used
+        // to piggyback on it - ride on the tower-height/LOS line instead.
+        final java.util.List<DSeg> exL = compactDL ? tl : d;
         // geometry to the antenna: angle up, radio horizon, how clear the path is; small and faint, in its own room after the line
         if (tower && fold) {
             int ang = si.angle;
@@ -4087,9 +4123,9 @@ final class ReadableBar extends View {
                 String ex = t0 + "\u2220" + (ang >= 0 ? "+" : "\u2212") + Math.abs(ang) + "\u00b0 \u00b7 " + t0 + (real ? si.horizonKm : TowerElev.HORIZON_KM) + " km";
                 if (si.clearPct >= 0) {   // path clearance: "F ~100%" up on the arrow line, coloured by how clear the path is
                     int pc = si.clearPct >= 80 ? losGreen(roughAll) : si.clearPct >= 50 ? yellow() : orange();
-                    if (!d.isEmpty()) d.add(new DSeg("  ", 17, bold, pc).extra());
-                    d.add(new DSeg("F", 15, bold, pc).chip().extra());
-                    d.add(new DSeg(" " + t0 + si.clearPct + "%", 19, bold, fade(pc, roughAll ? 0.9f : 1f)).extra());
+                    if (!exL.isEmpty()) exL.add(new DSeg("  ", 17, bold, pc).extra());
+                    exL.add(new DSeg("F", 15, bold, pc).chip().extra());
+                    exL.add(new DSeg(" " + t0 + si.clearPct + "%", 19, bold, fade(pc, roughAll ? 0.9f : 1f)).extra());
                 }
                 java.util.List<DSeg> rf2 = null;
                 try { rf2 = radioFrame(si); } catch (Throwable ignored) { }
@@ -4101,8 +4137,8 @@ final class ReadableBar extends View {
         if (tower && fold && mtnUp(si)) {   // tower ground height (boxed mountain) sits after the arrow / clearance on the line above
             DSeg ms = new DSeg("", 20, bold, g).extra();
             ms.mtn = si;
-            if (!d.isEmpty()) d.add(new DSeg("  ", 17, bold, g).extra());
-            d.add(ms);
+            if (!exL.isEmpty()) exL.add(new DSeg("  ", 17, bold, g).extra());
+            exL.add(ms);
         }
         if (!tl.isEmpty()) L.add(tl);
         if (tower && si.inService && si.nbr != null && Cfg.b(Cfg.TC_NB, Cfg.D_TC_NB)) {   // the neighbour tower: a row of its own, so it never lands on other text
