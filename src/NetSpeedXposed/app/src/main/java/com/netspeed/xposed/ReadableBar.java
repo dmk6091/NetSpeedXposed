@@ -3268,10 +3268,13 @@ final class ReadableBar extends View {
                 total += bw[i];
             }
             boolean fill = stretch && simR - (R0 - STRETCH_TOUCH) > total;
-            if (fill) {                                   // boxes fill up to the camera cutout, equal shares
-                float add = (simR - (R0 - STRETCH_TOUCH) - total) / n;
-                for (int i = 0; i < n; i++) bw[i] += add;
-                total += add * n;
+            if (fill) {
+                // the slack all goes after the last box (2026-12-13, was split evenly between every box):
+                // an even split left blank space between SIM1 and SIM2 that looked like a gap between the
+                // boxes, when the boxes still fill up to the camera cutout the same as before overall.
+                float add = simR - (R0 - STRETCH_TOUCH) - total;
+                bw[n - 1] += add;
+                total += add;
             }
             float f = total > simR - R0 && !fill ? (simR - R0) / total : 1f;
             float x = simR - total * f;
@@ -3288,6 +3291,17 @@ final class ReadableBar extends View {
                 if (tower) { try { tcColumn(c, si, x + pad * f, b - 2 * pad * f); } catch (Throwable ignored) { } }
                 c.restore();
                 colX[i] = x; colW[i] = b; colN = i + 1;
+                if (tower && i > 0) {   // a thin line between the boxes, only alongside the top row (2026-12-13)
+                    c.save();
+                    c.translate(0, -upPx());
+                    float lx = x - gap * f / 2f;
+                    float ly = y(P1A) - 4;
+                    gp.setStyle(Paint.Style.FILL);
+                    gp.setColor(fade(grey(), 0.5f));
+                    rf.set(lx - 1, ly - 14, lx + 1, ly + 14);
+                    c.drawRect(rf, gp);
+                    c.restore();
+                }
                 x += b + gap * f;
             }
         }
