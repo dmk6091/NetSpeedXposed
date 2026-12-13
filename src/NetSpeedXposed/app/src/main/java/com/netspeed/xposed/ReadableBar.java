@@ -72,6 +72,7 @@ final class ReadableBar extends View {
         long lostAt;                          // when this SIM dropped a network tier (5G->4G, 4G->3G, 3G->2G...), 0 never
         int lostFromRank;                     // 4=5G, 3=4G, 2=3G, 1=2G: the tier it dropped FROM
         long outSince;                        // when this SIM went fully out of service (continuously), 0 = in service now
+        long voiceDownSince;                  // when this SIM's VoLTE/VoNR/VoWiFi registration dropped (confirmed, not just not-yet-known), 0 = up or unknown
         long dataToday = -1;                  // bytes on this SIM since midnight
         String bearing;                       // "↗NE" from you to the tower, null unknown
         String dirArrow;                      // same arrow for the Tower column cell line; dirRough = rough tower position
@@ -3208,7 +3209,7 @@ final class ReadableBar extends View {
         boolean live = si.inService;
         String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : live ? "\u2014" : null;
         return (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
-                + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
+                + BARS_W + voiceSlotW(si) + modePingW(si);
     }
 
     /**
@@ -3540,6 +3541,7 @@ final class ReadableBar extends View {
             if (si.rat != null) k.append(";rat=").append(si.rat);
             if (si.nrMode != null) k.append(";nr=").append(si.nrMode);
             if (si.voice != null) k.append(";voice=").append(si.voice);
+            else { int vd = voiceDownState(si); if (vd > 0) k.append(";voiceDown=").append(vd); }
             if (si.dbm != Bands.NO_DBM) k.append(";dbm=").append(si.dbm);
             if (si.trend != null) k.append(";trend=").append(si.trend);
             if (!Float.isNaN(si.snr)) k.append(";snr=").append(Math.round(si.snr));
@@ -3803,7 +3805,7 @@ final class ReadableBar extends View {
         boolean live = si.inService;
         String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : "—";
         float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
-                + 0 + 10 + BARS_W + (si.voice != null ? 8 + voW(si.voice) : 0) + modePingW(si);
+                + 0 + 10 + BARS_W + voiceSlotW(si) + modePingW(si);
         String dbm = live && si.dbm != Bands.NO_DBM ? minus(String.valueOf(si.dbm)) : null;
         String snr = live && !Float.isNaN(si.snr) ? minus(String.valueOf(Math.round(si.snr))) : null;
         float wb = (dbm != null ? tw(dbm, 28, bold) + 4 + tw("↑", 24, bold) : 0)
@@ -3852,8 +3854,9 @@ final class ReadableBar extends View {
         // four lines in the box: link / signal / cell / data today (data SIM only)
         final float yL1 = y(P1A) - 4, yL2 = y(P1B) - 13, yL3 = y(P2) - 18, yL4 = y(P2) + 4;
         final String mode = modeText(si), pingT = null;   // ping now sits on the detail line, after the time on tower
+        final int voDown = voiceDownState(si);
         float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
-                + barsW + (vo != null ? 8 + voW(vo) : 0) + modePingW(si);
+                + barsW + voiceSlotW(si) + modePingW(si);
         // line 1: network, bars, live arrows, voice, and for the data SIM "SA · 28ms"
         fitK(c, x, yL1, wa, Math.min(cw, l1Cap - x), S1, () -> {
             float e = 0;
@@ -3881,6 +3884,7 @@ final class ReadableBar extends View {
             }
             e += barsW;
             if (vo != null) e = voBadge(c, vo, e + 8, fade(green(), k));
+            else if (voDown > 0) { voiceDownBadge(c, e + 8, voDown); e += 8 + 56; }
             if (mode != null || pingT != null) {
                 e += 8;
                 // 17 -> 21 (2026-11-14): "SA" and the ping reading were hard to make out at the old size
@@ -4179,6 +4183,41 @@ final class ReadableBar extends View {
         rf.set(x, -13, x + w, 13);
         c.drawRoundRect(rf, 7, 7, gp);
         textB(c, label, x + 8, 0, 18, 18, bold, 0xFFFF5252);
+    }
+
+    /**
+     * 0 none (voice is up, or down state unknown), 1 red (under 20 s since it dropped), 2 orange (under 2 min),
+     * 3 grey (2 min or more). Unlike the tier-drop badge this never goes back to 0 on its own: it only clears
+     * once si.voice is non-null again, i.e. the SIM is actually back on VoLTE/VoNR/VoWiFi.
+     */
+    private static int voiceDownState(SimInfo si) {
+        if (si.voice != null || si.voiceDownSince <= 0) return 0;
+        long a = System.currentTimeMillis() - si.voiceDownSince;
+        return a < 20_000L ? 1 : a < 120_000L ? 2 : 3;
+    }
+
+    /** Width the voice slot needs: the normal Vo pill, the "down" badge, or neither. Kept in step with the draw code below. */
+    private float voiceSlotW(SimInfo si) {
+        if (si.voice != null) return 8 + voW(si.voice);
+        return voiceDownState(si) > 0 ? 8 + 56 : 0;
+    }
+
+    /** Filled box with a cross, labelled "Vo", coloured by how long the SIM's voice-over-data registration has been down. Stays as long as it stays down. Centred on y = 0. */
+    private void voiceDownBadge(Canvas c, float x, int state) {
+        int fill = state == 1 ? 0xFFE53935 : state == 2 ? 0xFFFF9800 : 0xFF707070;
+        int ink = state == 2 ? 0xFF1E1400 : 0xFFFFFFFF;
+        gp.setStyle(Paint.Style.FILL);
+        gp.setColor(fill);
+        rf.set(x, -13, x + 56, 13);
+        c.drawRoundRect(rf, 7, 7, gp);
+        textB(c, "Vo", x + 6, 0, 18, 18, bold, ink);
+        float cx = x + 42, cy = 0, r = 5.5f;
+        gp.setStyle(Paint.Style.STROKE);
+        gp.setStrokeWidth(3f);
+        gp.setColor(ink);
+        c.drawLine(cx - r, cy - r, cx + r, cy + r, gp);
+        c.drawLine(cx - r, cy + r, cx + r, cy - r, gp);
+        gp.setStyle(Paint.Style.FILL);
     }
 
     private static Context histCtx;

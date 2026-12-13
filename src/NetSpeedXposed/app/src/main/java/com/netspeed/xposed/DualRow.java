@@ -75,7 +75,7 @@ final class DualRow {
     /** Status icons whose slot name contains one of these stay on row 1 (right). */
     private static final boolean[] NOISY = new boolean[4];
     private static final int[] ARMED_RANK = new int[4], LOST_FROM = new int[4];
-    private static final long[] LOST_AT = new long[4], OUT_SINCE = new long[4];
+    private static final long[] LOST_AT = new long[4], OUT_SINCE = new long[4], VOICE_DOWN_SINCE = new long[4];
 
     /** 4=5G, 3=4G, 2=3G/H, 1=2G/E, -1 unknown or WiFi (ignored for the tier-drop tracking). */
     private static int ratRank(String net) {
@@ -2916,6 +2916,10 @@ final class DualRow {
                     if (!s.inService) { if (OUT_SINCE[sl] == 0) OUT_SINCE[sl] = System.currentTimeMillis(); }
                     else OUT_SINCE[sl] = 0;
                     si.outSince = OUT_SINCE[sl];
+                    // VoLTE/VoNR/VoWiFi registration down: colour-coded, and stays however long it stays down (no auto-clear)
+                    if (s.inService && si.voice == null) { if (VOICE_DOWN_SINCE[sl] == 0) VOICE_DOWN_SINCE[sl] = System.currentTimeMillis(); }
+                    else VOICE_DOWN_SINCE[sl] = 0;
+                    si.voiceDownSince = VOICE_DOWN_SINCE[sl];
                 }
                 si.eco = si.data && SysState.nsEco != 0 && System.currentTimeMillis() - SysState.nsAt < 150_000L;
                 out.add(si);
