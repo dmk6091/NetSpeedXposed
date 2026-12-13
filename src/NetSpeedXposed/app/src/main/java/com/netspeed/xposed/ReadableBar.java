@@ -3747,7 +3747,7 @@ final class ReadableBar extends View {
     /** Natural width of one SIM's block (its widest line). */
     private static final float S1 = 0.88f, S2 = 0.82f, S3 = 0.8f, S4 = 0.9f, BOX_MIN = 235f;
     /** Largest scale a line may grow to when its box has spare width (the lines sit 25 px apart, so only a little). */
-    private static final float G1 = 1.04f, G2 = 1.0f, G3 = 1.0f, G4 = 1.12f;
+    private static final float G1 = 1.04f, G2 = 1.08f, G3 = 1.06f, G4 = 1.12f;
 
     private String modeText(SimInfo si) {
         return si.dataOn && si.inService ? si.nrMode : null;
