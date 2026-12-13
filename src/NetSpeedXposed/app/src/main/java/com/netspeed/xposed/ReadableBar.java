@@ -3284,6 +3284,7 @@ final class ReadableBar extends View {
             float f = total > simR - R0 && !fill ? (simR - R0) / total : 1f;
             float x = simR - total * f;
             simLeft = x;
+            float stripLeft = Float.NaN, stripRight = Float.NaN;
             for (int i = 0; i < n; i++) {
                 SimInfo si = sims.get(i);
                 float b = bw[i] * f;
@@ -3297,18 +3298,45 @@ final class ReadableBar extends View {
                 if (tower) { try { tcColumn(c, si, x + lp, b - lp - rp); } catch (Throwable ignored) { } }
                 c.restore();
                 colX[i] = x; colW[i] = b; colN = i + 1;
-                if (tower && i > 0) {   // a thin line between the boxes, only alongside the top row (2026-12-13)
-                    c.save();
-                    c.translate(0, -upPx());
-                    float lx = x;
-                    float ly = y(P1A) - 4;
-                    gp.setStyle(Paint.Style.FILL);
-                    gp.setColor(fade(grey(), 0.5f));
-                    rf.set(lx - 1, ly - 14, lx + 1, ly + 14);
-                    c.drawRect(rf, gp);
-                    c.restore();
-                }
+                if (i == 0) stripLeft = x + lp;
+                if (i == n - 1) stripRight = x + b - rp;
                 x += b + gap * f;
+            }
+            // row 1 (type, bars, voice, badges): one shared strip across every SIM here, not boxed to any
+            // one SIM's own width (2026-12-13, per request) - a SIM with a short row 1 now lends its slack
+            // to one with a longer row 1, instead of each being capped by its own box.
+            if (n >= 1 && !Float.isNaN(stripLeft)) {
+                float rowGap = 24f;
+                float[] w1 = new float[n];
+                float total1 = 0;
+                for (int i = 0; i < n; i++) { w1[i] = row1W(sims.get(i)); total1 += w1[i]; }
+                total1 += rowGap * (n - 1);
+                float avail = stripRight - stripLeft;
+                float yL1 = y(P1A) - 4;
+                c.save();
+                c.translate(0, -upPx());
+                fitK(c, stripLeft, yL1, total1, Math.min(avail, l1Cap - stripLeft), S1, () -> {
+                    float off = 0;
+                    for (int i = 0; i < n; i++) {
+                        final int fi = i;
+                        if (fi > 0) {
+                            // a thin divider, only alongside row 1, now at the point row 1's own content
+                            // splits (not the box boundary below, which can land elsewhere) (2026-12-13)
+                            float lx = off + rowGap / 2f;
+                            gp.setStyle(Paint.Style.FILL);
+                            gp.setColor(fade(grey(), 0.5f));
+                            rf.set(lx - 1, -14, lx + 1, 14);
+                            c.drawRect(rf, gp);
+                            off += rowGap;
+                        }
+                        c.save();
+                        c.translate(off, 0);
+                        try { drawRow1(c, sims.get(fi)); } catch (Throwable ignored) { }
+                        c.restore();
+                        off += w1[fi];
+                    }
+                });
+                c.restore();
             }
         }
         // corner beside the SIMs: today's 5G share, or the data SIM's signal quality, or nothing
@@ -3826,9 +3854,8 @@ final class ReadableBar extends View {
 
     private float simW(SimInfo si) {
         boolean live = si.inService;
-        String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : "—";
-        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + ratW(rat) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
-                + 0 + 10 + BARS_W + voiceSlotW(si) + modePingW(si);
+        // row 1 (type/bars/voice/badges) no longer sets this box's width (2026-12-13): it moved to a
+        // shared strip spanning both SIMs together, so it never needs its own box to be wide enough.
         String dbm = live && si.dbm != Bands.NO_DBM ? minus(String.valueOf(si.dbm)) : null;
         String snr = live && !Float.isNaN(si.snr) ? minus(String.valueOf(Math.round(si.snr))) : null;
         float wb = (dbm != null ? tw(dbm, 28, bold) + 4 + tw("↑", 24, bold) : 0)
@@ -3838,7 +3865,65 @@ final class ReadableBar extends View {
         float w2 = tw(band, 26, semi) + (si.dist != null ? 10 + tw(si.dist, 26, semi) : 0)
                 + (si.cells > 0 ? 12 + DISH_W + 4 + tw(String.valueOf(si.cells), 24, bold) : 0);
         float w4 = detailW(si);
-        return Math.max(BOX_MIN, Math.max(Math.max(wa * S1, wb * S2), Math.max(w2 * S3, w4 * S4)));
+        return Math.max(BOX_MIN, Math.max(wb * S2, Math.max(w2 * S3, w4 * S4)));
+    }
+
+    /** Natural width of row 1 (type, bars, voice pill, badges) for one SIM - used by the shared row-1
+     *  strip in proRight(), not by simW()/boxWi() any more (2026-12-13). */
+    private float row1W(SimInfo si) {
+        boolean live = si.inService;
+        String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : live ? "—" : null;
+        return (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0)
+                + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si) + BARS_W + voiceSlotW(si) + modePingW(si);
+    }
+
+    /** Draws row 1's content (type, bars, voice pill, badges) for one SIM, starting at local x = 0,
+     *  centre-line y = 0 - called from inside the shared row-1 fitK() in proRight() (2026-12-13), no
+     *  longer from proSim(). Returns nothing; width is row1W(si). */
+    private void drawRow1(final Canvas c, final SimInfo si) {
+        final boolean live = si.inService;
+        final float k = si.data ? 1f : 0.8f;
+        final String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat : live ? "—" : null;
+        final String vo = si.voice;
+        final String mode = modeText(si), pingT = null;
+        final int voDown = voiceDownState(si);
+        float e = 0;
+        if (si.data && si.dataOn) {
+            e = dBox(c, e, 0);
+            arrows(c, e, 0, dataOut, dataIn);
+            e += ARROW_W + 4;
+        }
+        if (rat != null) { e = drawRat(c, rat, e, fade(color, k)); e += 2; }
+        {
+            if (outActive(si)) { e += 6; float w = tw("NO SVC", 18, bold) + 16; outBadge(c, e, "NO SVC"); e += w + 6; }
+            else { int ls = lostState(si); if (ls > 0) { e += 6; lostBadge(c, e, ls, rankLabel(si.lostFromRank)); e += 60; } }
+        }
+        if (si.eco) e = textB(c, "E", e + 6, 0, 34, 22, bold, green());
+        boolean has = live && si.dbm != Bands.NO_DBM;
+        int lvl = !has ? 0 : si.dbm >= -90 ? 4 : si.dbm >= -100 ? 3 : si.dbm >= -110 ? 2 : si.dbm >= -120 ? 1 : 0;
+        int bc = has ? dbmColor(si.dbm) : grey();
+        gp.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 4; i++) {
+            float bh = 26f * (i + 1) / 4f, l = e + i * 9.5f;
+            gp.setColor(i < lvl ? bc : fade(color, 0.22f));
+            rf.set(l, 12 - bh, l + 6.5f, 12);
+            c.drawRoundRect(rf, 2, 2, gp);
+        }
+        e += BARS_W;
+        if (vo != null) e = voBadge(c, vo, e + 8, fade(green(), k));
+        else if (voDown > 0 && !tierBadgeActive(si)) { voiceDownBadge(c, e + 8, voDown); e += 8 + 56; }
+        if (mode != null || pingT != null) {
+            e += 8;
+            if (mode != null) {
+                int mc = mode.equals("SA") ? green() : mode.startsWith("4G") ? orange() : teal();
+                e = textB(c, mode, e, 0, 28, 21, bold, mc);
+            }
+            if (mode != null && pingT != null) e = textB(c, " · ", e, 0, 28, 19, semi, grey());
+            if (pingT != null) {
+                int qc = ping < 60 ? green() : ping < 150 ? yellow() : ping < 400 ? orange() : red();
+                e = textB(c, pingT, e, 0, 28, 21, bold, qc);
+            }
+        }
     }
 
     /** Like fit(), but the line is drawn at scale sc (smaller text) and shrinks further if still too wide. */
@@ -3868,60 +3953,10 @@ final class ReadableBar extends View {
         nameYs.clear();
         nbrY = -1f;
         final float k = si.data ? 1f : 0.8f;
-        // network-type label (5G/4G) only on the SIM actually carrying data (2026-11-14 per request) -
-        // showing it on the other SIM too read as if that one were on 5G/4G data as well.
-        final String rat = live && si.rat != null && !si.rat.isEmpty() ? si.rat   // network type stays when data is off; only the d badge goes
-                : live ? "—" : null;
-        final String vo = si.voice;
-        final float barsW = BARS_W;
-        // four lines in the box: link / signal / cell / data today (data SIM only)
-        final float yL1 = y(P1A) - 4, yL2 = y(P1B) - 13, yL3 = y(P2) - 18, yL4 = y(P2) + 4;
-        final String mode = modeText(si), pingT = null;   // ping now sits on the detail line, after the time on tower
-        final int voDown = voiceDownState(si);
-        float wa = (si.data && si.dataOn ? DBOX_W + DBOX_GAP + ARROW_W + 4 : 0) + (rat != null ? ratW(rat) + 2 : 0) + (si.eco ? 6 + tw("E", 22, bold) : 0) + badgeExtraW(si)
-                + barsW + voiceSlotW(si) + modePingW(si);
-        // line 1: network, bars, live arrows, voice, and for the data SIM "SA · 28ms"
-        fitK(c, x, yL1, wa, Math.min(cw, l1Cap - x), S1, () -> {
-            float e = 0;
-            if (si.data && si.dataOn) {   // no d badge while this SIM's mobile data is off
-                // one narrow column: ▲ upload on top, ▼ download below; faint while idle
-                e = dBox(c, e, 0);
-                arrows(c, e, 0, dataOut, dataIn);
-                e += ARROW_W + 4;
-            }
-            if (rat != null) { e = drawRat(c, rat, e, fade(color, k)); e += 2; }
-            {   // a filled box: "NO SVC" while fully out of service, else "5G\u2715"/"4G\u2715"/"3G\u2715" after a drop to a worse tier
-                if (outActive(si)) { e += 6; float w = tw("NO SVC", 18, bold) + 16; outBadge(c, e, "NO SVC"); e += w + 6; }
-                else { int ls = lostState(si); if (ls > 0) { e += 6; lostBadge(c, e, ls, rankLabel(si.lostFromRank)); e += 60; } }
-            }
-            if (si.eco) e = textB(c, "E", e + 6, 0, 34, 22, bold, green());
-            boolean has = live && si.dbm != Bands.NO_DBM;
-            int lvl = !has ? 0 : si.dbm >= -90 ? 4 : si.dbm >= -100 ? 3 : si.dbm >= -110 ? 2 : si.dbm >= -120 ? 1 : 0;
-            int bc = has ? dbmColor(si.dbm) : grey();
-            gp.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < 4; i++) {
-                float bh = 26f * (i + 1) / 4f, l = e + i * 9.5f;
-                gp.setColor(i < lvl ? bc : fade(color, 0.22f));
-                rf.set(l, 12 - bh, l + 6.5f, 12);
-                c.drawRoundRect(rf, 2, 2, gp);
-            }
-            e += barsW;
-            if (vo != null) e = voBadge(c, vo, e + 8, fade(green(), k));
-            else if (voDown > 0 && !tierBadgeActive(si)) { voiceDownBadge(c, e + 8, voDown); e += 8 + 56; }
-            if (mode != null || pingT != null) {
-                e += 8;
-                // 17 -> 21 (2026-11-14): "SA" and the ping reading were hard to make out at the old size
-                if (mode != null) {
-                    int mc = mode.equals("SA") ? green() : mode.startsWith("4G") ? orange() : teal();
-                    e = textB(c, mode, e, 0, 28, 21, bold, mc);
-                }
-                if (mode != null && pingT != null) e = textB(c, " · ", e, 0, 28, 19, semi, grey());
-                if (pingT != null) {
-                    int qc = ping < 60 ? green() : ping < 150 ? yellow() : ping < 400 ? orange() : red();
-                    e = textB(c, pingT, e, 0, 28, 21, bold, qc);
-                }
-            }
-        });
+        // row 1 (type, bars, voice, badges) now draws from a shared strip in proRight() (2026-12-13),
+        // not per-SIM here - it used to be scaled to fit only this SIM's own box width, which squeezed
+        // it whenever this box's other rows were narrow. See row1W()/drawRow1() and proRight().
+        final float yL2 = y(P1B) - 13, yL3 = y(P2) - 18, yL4 = y(P2) + 4;
         // line 2: signal (dBm) with its direction arrow, then SINR with its word; units dropped, colours say it
         final String dbm = live && si.dbm != Bands.NO_DBM ? minus(String.valueOf(si.dbm)) : null;
         final String snr = live && !Float.isNaN(si.snr) ? minus(String.valueOf(Math.round(si.snr))) : null;
