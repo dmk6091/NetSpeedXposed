@@ -97,6 +97,11 @@ final class Cfg {
     static final String RIDE_GPS = "ride_gps";         static final boolean D_RIDE_GPS = true;
     /** Weak 5G -> 4G for a while, until this much 4G data is used today (MB). */
     static final String NR_FALLBACK = "nr_fallback";   static final boolean D_NR_FALLBACK = true;
+    /** Copy OTP notification (app side only; the code itself is never stored). */
+    static final String OTP_COPY = "otp_copy";         static final boolean D_OTP_COPY = false;
+    static final String OTP_HIDE = "otp_hide";         static final boolean D_OTP_HIDE = true;
+    static final String OTP_CLEAR = "otp_clear";       static final int D_OTP_CLEAR = 1;
+    static final String OTP_REMOVE = "otp_remove";     static final int D_OTP_REMOVE = 1;
     static final String INTEGRITY_NOTIFY = "integrity_notify"; static final boolean D_INTEGRITY_NOTIFY = true;
     static final String BG_MAP = "bg_map";             static final boolean D_BG_MAP = true;
     static final String WX_FX = "wx_fx";               static final boolean D_WX_FX = true;

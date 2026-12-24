@@ -4,6 +4,8 @@
 
     <!-- Only the settings app uses this, to check GitHub for updates. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Copy OTP notification: new SMS only (it can't read the inbox). Asked for when the toggle is turned on. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -30,6 +32,7 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
 
     <application
@@ -163,6 +166,17 @@
                 <action android:name="com.netspeed.xposed.INTEGRITY_CHECK" />
             </intent-filter>
         </receiver>
+
+        <!-- Copy OTP: only the system can deliver here (BROADCAST_SMS). -->
+        <receiver
+            android:name=".OtpReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".OtpReceiver$Act" android:exported="false" />
 
         <!-- Checks for a new build every ~30 min and posts a notification. -->
         <service

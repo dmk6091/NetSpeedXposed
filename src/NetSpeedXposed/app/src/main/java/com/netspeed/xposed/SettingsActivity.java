@@ -49,6 +49,7 @@ public class SettingsActivity extends Activity {
     private final LinearLayout[] pcard = new LinearLayout[8];
     private int curPage = -1, lastCat = 0, secCat = 0;
     private ScrollView scrollRef;
+    private static final int REQ_SMS = 43;
 
     /** Which page a setting belongs on, from its title; -1 = the same page as the one before it. */
     private static int classify(String raw) {
@@ -152,6 +153,7 @@ public class SettingsActivity extends Activity {
             LocationWatch.schedule(this);
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 41);
+            else if (sp.getBoolean(Cfg.OTP_COPY, Cfg.D_OTP_COPY)) askSms();   // e.g. after restoring a backup
         } catch (Throwable ignored) { }
         if (getIntent() != null && getIntent().getBooleanExtra("show_dam", false))
             getWindow().getDecorView().post(this::showDam);
@@ -542,6 +544,7 @@ public class SettingsActivity extends Activity {
                 + "ticked in LSPosed; force-stop Play Store or reboot once", Cfg.INTEGRITY_NOTIFY, Cfg.D_INTEGRITY_NOTIFY);
         toggle(c, "Toast on Play Integrity checks", "A short pop-up message with the app's name each time it checks",
                 Cfg.INTEGRITY_TOAST, Cfg.D_INTEGRITY_TOAST);
+        otpRows(pcard[6]);
         toggle(c, "Qualcomm 5G+ reader (experimental)", "Asks Qualcomm's own phone helper (the one stock HyperOS uses) "
                 + "whether each SIM's 5G counts as 5G+, and shows 5G+ when it does. What it finds is listed in "
                 + "\"Live diagnostics\". Needs com.qti.phone ticked in LSPosed; reboot after switching. "
@@ -1354,6 +1357,7 @@ public class SettingsActivity extends Activity {
             sp.edit().putBoolean(key, on).commit();
             changed();
             if (Cfg.PRO.equals(key)) list.post(this::build);
+            if (Cfg.OTP_COPY.equals(key) && on) askSms();
         });
         r.addView(sw);
         r.setOnClickListener(v -> sw.toggle());
@@ -2333,6 +2337,57 @@ public class SettingsActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle("Fault lines").setView(sv).setNegativeButton("Close", null).show();
             });
         }).start();
+    }
+
+    /** "Copy OTP notification" and its options, on the System page. */
+    private void otpRows(LinearLayout c) {
+        toggle(c, "Copy OTP notification", "Shows the code from a new SMS with a Copy button. Read on this phone only; "
+                + "never saved or sent. Asks for SMS permission", Cfg.OTP_COPY, Cfg.D_OTP_COPY);
+        toggle(c, "Hide code on lock screen", "The lock screen only says a code came", Cfg.OTP_HIDE, Cfg.D_OTP_HIDE);
+        choice(c, "Clear copied code after", Cfg.OTP_CLEAR, Cfg.D_OTP_CLEAR, OtpReceiver.CLEAR_NAMES);
+        choice(c, "Remove OTP notification after", Cfg.OTP_REMOVE, Cfg.D_OTP_REMOVE, OtpReceiver.REMOVE_NAMES);
+        button(c, "Test a message for an OTP", false, v -> testOtp());
+    }
+
+    private void askSms() {
+        if (checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.RECEIVE_SMS}, REQ_SMS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != REQ_SMS || res.length == 0 || res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        sp.edit().putBoolean(Cfg.OTP_COPY, false).commit();
+        changed();
+        new AlertDialog.Builder(this).setTitle("SMS permission is off")
+                .setMessage("Copy OTP was turned off again, because it can't see new messages without it.\n\nIf Android didn't ask: "
+                        + "open App info \u2192 \u22EE (top right) \u2192 Allow restricted settings, then turn it on again.")
+                .setPositiveButton("App info", (d, w) -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("Close", null).show();
+        list.post(this::build);
+    }
+
+    /** Paste an SMS and see what would be shown. Nothing typed here is kept. */
+    private void testOtp() {
+        final android.widget.EditText e = new android.widget.EditText(this);
+        e.setHint("Paste an SMS here");
+        e.setMinLines(3);
+        final TextView out = text("", 16, fg);
+        out.setPadding(0, dp(10), 0, 0);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(e);
+        box.addView(out);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Test a message").setView(box)
+                .setPositiveButton("Check", null).setNegativeButton("Close", null).create();
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String t = e.getText().toString(), code = OtpParser.find(t), amt = OtpParser.amount(t);
+            out.setText(code == null ? "No code found, so no notification" : "Code: " + code + (amt == null ? "" : "\nPayment of \u20b9" + amt));
+        });
     }
 
     private void showIntegrity() {

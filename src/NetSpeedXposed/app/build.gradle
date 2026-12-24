@@ -15,20 +15,27 @@ android {
         versionName '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: 'local')
     }
 
-    // Fixed key so every build can update the previous one in place.
+    // The key comes from the GitHub secret FIELD_ATLAS_KEY ("password:base64 keystore"), never from the code.
+    // Without it (other branches, a copy of the repo) the build is signed with a throwaway debug key and is not published.
+    def faKey = (System.getenv('FIELD_ATLAS_KEY') ?: '').replaceAll('\\s', '')
     signingConfigs {
-        release {
-            storeFile file('release.jks')
-            storePassword 'netspeedxposed'
-            keyAlias 'netspeed'
-            keyPassword 'netspeedxposed'
+        if (faKey.contains(':')) {
+            release {
+                def ks = new File(System.getenv('RUNNER_TEMP') ?: System.getProperty('java.io.tmpdir'), 'fieldatlas.p12')
+                ks.bytes = faKey.substring(faKey.indexOf(':') + 1).decodeBase64()
+                storeFile ks
+                storeType 'PKCS12'
+                storePassword faKey.substring(0, faKey.indexOf(':'))
+                keyAlias 'fieldatlas'
+                keyPassword faKey.substring(0, faKey.indexOf(':'))
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            signingConfig faKey.contains(':') ? signingConfigs.release : signingConfigs.debug
         }
     }
 

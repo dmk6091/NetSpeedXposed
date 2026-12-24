@@ -16,8 +16,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Field Atlas key is set
+        if: github.ref == 'refs/heads/main'
+        env:
+          FIELD_ATLAS_KEY: ${{ secrets.FIELD_ATLAS_KEY }}
+        run: |
+          [ -n "$FIELD_ATLAS_KEY" ] || { echo "::error::The FIELD_ATLAS_KEY secret is missing, so nothing was built or released"; exit 1; }
       - name: Build
         working-directory: NetSpeedXposed
+        env:
+          FIELD_ATLAS_KEY: ${{ secrets.FIELD_ATLAS_KEY }}
         run: |
           chmod +x gradlew
           set -o pipefail
@@ -25,6 +33,18 @@ jobs:
             grep -E "error:|e: |FAILURE|What went wrong" -A3 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
+      - name: Field Atlas is signed with the right key
+        env:
+          WANT: 48afd217f5da43d5e634507a4e61de2dddcdcc266fc1b2ca9be10a91b870311d
+        run: |
+          rm -f "$RUNNER_TEMP/fieldatlas.p12"
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n1)
+          GOT=$($AS verify --print-certs NetSpeedXposed/app/build/outputs/apk/release/*.apk | grep -oiE 'SHA-256 digest: [0-9a-f]{64}' | head -1 | awk '{print $NF}')
+          echo "signed with $GOT"
+          if [ "$GOT" != "$WANT" ]; then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then echo "::error::Wrong signing key, so nothing was released"; exit 1; fi
+            echo "::notice::Not signed with the Field Atlas key (test branch)"
+          else echo "::notice::Signed with the Field Atlas key"; fi
       - name: Build the NetSwitch Magisk module
         run: |
           mkdir -p nsout
