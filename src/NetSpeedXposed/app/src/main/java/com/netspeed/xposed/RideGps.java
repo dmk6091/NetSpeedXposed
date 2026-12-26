@@ -159,12 +159,28 @@ final class RideGps {
         } catch (Throwable ignored) { }
     }
 
+    private static long sharedAt;
+    private static float sharedKm = -1f;
+
+    /** Publishes today's distance as "km,yyyyMMdd,epochMs" (Settings.Global netspeed_daykm) so the Astro watch app shows the very same number. */
+    private static void share(Context ctx) {
+        try {
+            if (dayKm < 0f || odoDay == null || odoDay.isEmpty()) return;
+            long nowMs = System.currentTimeMillis();
+            if (Math.abs(dayKm - sharedKm) < 0.02f && nowMs - sharedAt < 120_000L) return;
+            sharedKm = dayKm; sharedAt = nowMs;
+            android.provider.Settings.Global.putString(ctx.getContentResolver(), "netspeed_daykm",
+                    String.format(java.util.Locale.US, "%.3f,%s,%d", dayKm, odoDay, nowMs));
+        } catch (Throwable ignored) { }
+    }
+
     private static void odo(Context ctx) {
         try {
             if (!Cfg.b(Cfg.SH_TRIP, Cfg.D_SH_TRIP)) return;
             odoDay(ctx);
             flushHist(false);
             chkTick(ctx, false);
+            share(ctx);
             if (gpsOn) return;   // our own GPS updates are doing the counting
             long now = SystemClock.elapsedRealtime();
             if (now - odoT < 20_000 && odoT != 0) return;
