@@ -1,0 +1,46 @@
+name: India map file
+# Builds the one India PMTiles file OS Tweaks cuts its offline map packs from (release "maps").
+# Source: the Protomaps daily build of OpenStreetMap. Monthly, or by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 2 * *'
+permissions:
+  contents: write
+jobs:
+  india:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Get go-pmtiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' -O pm.tgz
+          tar xzf pm.tgz pmtiles && ./pmtiles version
+      - name: Find the newest Protomaps build
+        run: |
+          KEY=$(curl -sf https://build-metadata.protomaps.dev/builds.json | python3 -c "import json,sys; b=json.load(sys.stdin); print(sorted(x['key'] for x in b if x['key'].endswith('.pmtiles'))[-1])")
+          echo "KEY=$KEY" >> "$GITHUB_ENV"; echo "build $KEY"
+      - name: Extract India (zoom 0-15, or 0-14 if too big for a release file)
+        run: |
+          BBOX=67.9,6.4,97.6,37.3
+          ./pmtiles extract "https://build.protomaps.com/$KEY" india.pmtiles --bbox=$BBOX --maxzoom=15 --download-threads=8
+          S=$(stat -c %s india.pmtiles); echo "z15 size $S"
+          if [ "$S" -gt 2000000000 ]; then
+            rm india.pmtiles
+            ./pmtiles extract "https://build.protomaps.com/$KEY" india.pmtiles --bbox=$BBOX --maxzoom=14 --download-threads=8
+            echo "z14 size $(stat -c %s india.pmtiles)"
+          fi
+          ./pmtiles show india.pmtiles | head -30
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R=${{ github.repository }}
+          printf 'India map file for OS Tweaks offline map packs.\n\nOpenStreetMap data (c) OpenStreetMap contributors, ODbL. Built by Protomaps (%s).\nThe phone downloads only the box you choose from this file.\n' "$KEY" > notes.md
+          if gh release view maps -R "$R" >/dev/null 2>&1; then
+            gh release upload maps india.pmtiles --clobber -R "$R"; gh release edit maps --notes-file notes.md -R "$R"
+          else
+            gh release create maps india.pmtiles --title "India map (OSM, PMTiles)" --notes-file notes.md -R "$R"
+          fi
