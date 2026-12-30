@@ -1,5 +1,5 @@
 name: India map file
-# Builds the one India PMTiles file OS Tweaks cuts its offline map packs from (release "maps").
+# Builds the India PMTiles files (parts under GitHub's 2 GB limit, listed in india.json) OS Tweaks cuts its offline map packs from (release "maps").
 # Source: the Protomaps daily build of OpenStreetMap. Monthly, or by hand from the Actions tab.
 on:
   workflow_dispatch:
@@ -22,17 +22,32 @@ jobs:
         run: |
           KEY=$(curl -sf https://build-metadata.protomaps.dev/builds.json | python3 -c "import json,sys; b=json.load(sys.stdin); print(sorted(x['key'] for x in b if x['key'].endswith('.pmtiles'))[-1])")
           echo "KEY=$KEY" >> "$GITHUB_ENV"; echo "build $KEY"
-      - name: Extract India (zoom 0-15, or 0-14 if too big for a release file)
+      - name: Extract India in parts under 1.9 GB (zoom 0-15)
         run: |
-          BBOX=67.9,6.4,97.6,37.3
-          ./pmtiles extract "https://build.protomaps.com/$KEY" india.pmtiles --bbox=$BBOX --maxzoom=15 --download-threads=8
-          S=$(stat -c %s india.pmtiles); echo "z15 size $S"
-          if [ "$S" -gt 2000000000 ]; then
-            rm india.pmtiles
-            ./pmtiles extract "https://build.protomaps.com/$KEY" india.pmtiles --bbox=$BBOX --maxzoom=14 --download-threads=8
-            echo "z14 size $(stat -c %s india.pmtiles)"
-          fi
-          ./pmtiles show india.pmtiles | head -30
+          # start from 4 regions; any part over the limit is cut in half along its longer side, again until it fits
+          LIMIT=1900000000
+          printf '%s\n' "67.9 22 80 37.3" "80 22 97.6 37.3" "67.9 6.4 80 22" "80 6.4 97.6 22" > queue
+          n=0; echo '{"maxzoom":15,"parts":[' > india.json; first=1
+          while [ -s queue ]; do
+            read -r w s e nn < queue; sed -i 1d queue
+            n=$((n+1)); f=india-$n.pmtiles
+            ./pmtiles extract "https://build.protomaps.com/$KEY" $f --bbox=$w,$s,$e,$nn --maxzoom=15 --download-threads=8 2>&1 | tail -1
+            S=$(stat -c %s $f); echo "$f $w,$s,$e,$nn $S"
+            if [ "$S" -gt $LIMIT ]; then
+              rm $f; n=$((n-1))
+              python3 -c "
+          w,s,e,n=$w,$s,$e,$nn
+          if (e-w) >= (n-s): m=round((w+e)/2,2); print(w,s,m,n); print(m,s,e,n)
+          else: m=round((s+n)/2,2); print(w,s,e,m); print(w,m,e,n)" >> queue
+              continue
+            fi
+            [ $first = 1 ] || echo ',' >> india.json; first=0
+            printf '{"file":"%s","bbox":[%s,%s,%s,%s],"bytes":%s}' $f $w $s $e $nn $S >> india.json
+          done
+          echo ']}' >> india.json
+          echo "build=$KEY" > /dev/null
+          python3 -c "import json; j=json.load(open('india.json')); j['build']='$KEY'; json.dump(j,open('india.json','w')); print(json.dumps(j,indent=1))"
+          ls -la india*
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,7 +55,11 @@ jobs:
           R=${{ github.repository }}
           printf 'India map file for OS Tweaks offline map packs.\n\nOpenStreetMap data (c) OpenStreetMap contributors, ODbL. Built by Protomaps (%s).\nThe phone downloads only the box you choose from this file.\n' "$KEY" > notes.md
           if gh release view maps -R "$R" >/dev/null 2>&1; then
-            gh release upload maps india.pmtiles --clobber -R "$R"; gh release edit maps --notes-file notes.md -R "$R"
+            gh release upload maps india-*.pmtiles india.json --clobber -R "$R"; gh release edit maps --notes-file notes.md -R "$R"
           else
-            gh release create maps india.pmtiles --title "India map (OSM, PMTiles)" --notes-file notes.md -R "$R"
+            gh release create maps india-*.pmtiles india.json --title "India map (OSM, PMTiles)" --notes-file notes.md -R "$R"
           fi
+          # drop parts left over from an earlier build with more parts
+          for a in $(gh release view maps -R "$R" --json assets -q '.assets[].name'); do
+            case "$a" in india-*.pmtiles) [ -f "$a" ] || gh release delete-asset maps "$a" -y -R "$R";; esac
+          done
